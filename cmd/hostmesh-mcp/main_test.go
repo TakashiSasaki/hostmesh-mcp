@@ -29,8 +29,12 @@ func TestStdio(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	var previous string
-	for range 2 {
-		cmd := appCommand(ctx, "stdio", "-state-dir", dir)
+	for _, optIn := range []bool{false, true} {
+		args := []string{"stdio", "-state-dir", dir}
+		if optIn {
+			args = append(args, "-allow-process-kill")
+		}
+		cmd := appCommand(ctx, args...)
 		client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
 		session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 		if err != nil {
@@ -41,15 +45,18 @@ func TestStdio(t *testing.T) {
 			t.Fatalf("server advertised version %q", version)
 		}
 		tools, err := session.ListTools(ctx, nil)
-		wantTools := 6
-		if runtime.GOOS != "linux" {
-			wantTools = 5
+		wantKill := optIn && runtime.GOOS == "linux"
+		wantTools := 5
+		if wantKill {
+			wantTools++
 		}
 		if err != nil || len(tools.Tools) != wantTools {
 			t.Fatalf("tool list = %v, err = %v", tools, err)
 		}
+		foundKill := false
 		for _, tool := range tools.Tools {
 			if tool.Name == "process_kill" {
+				foundKill = true
 				a := tool.Annotations
 				if a == nil || a.ReadOnlyHint || a.DestructiveHint == nil || !*a.DestructiveHint {
 					t.Fatalf("wrong write annotations: %+v", a)
@@ -65,9 +72,17 @@ func TestStdio(t *testing.T) {
 				}
 			}
 		}
+		if foundKill != wantKill {
+			t.Fatalf("process_kill advertised=%t, want %t", foundKill, wantKill)
+		}
+		if !wantKill {
+			if _, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "process_kill", Arguments: map[string]any{"pid": 0}}); err == nil {
+				t.Fatal("disabled process_kill accepted a tools/call request")
+			}
+		}
 		cfg := callServerConfig(t, session, true)
 		if cfg.MCPTransport != "stdio" || cfg.MCPListen != "" || cfg.Peer.Security != "disabled" ||
-			cfg.Certificate != nil || cfg.StateDir != dir || cfg.AllowProcessKill != (runtime.GOOS == "linux") || cfg.NodeID == "" {
+			cfg.Certificate != nil || cfg.StateDir != dir || cfg.AllowProcessKill != wantKill || cfg.NodeID == "" {
 			t.Fatalf("unexpected stdio config: %+v", cfg)
 		}
 		versionReply, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "server_version", Arguments: map[string]any{}})

@@ -22,7 +22,7 @@ func TestStdioProcessKill(t *testing.T) {
 		t.Run(signal, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
-			cmd := appCommand(ctx, "stdio", "-state-dir", t.TempDir())
+			cmd := appCommand(ctx, "stdio", "-state-dir", t.TempDir(), "-allow-process-kill")
 			client := mcp.NewClient(&mcp.Implementation{Name: "kill-test", Version: "1"}, nil)
 			session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 			if err != nil {

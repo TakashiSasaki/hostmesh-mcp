@@ -2,6 +2,8 @@
 
 1 台の MCP サーバーに接続して、ローカルとメッシュ内の別ホストの OS、稼働時間、CPU、メモリ、プロセス、ディスクを監視できる。ピアは接続先の情報を交換し、到達できる相手と自動で直結する。共通の中継を許可すると、直結できない相手も照会できる。
 
+例えば、外向きにしか接続できない機器が遅くなったとき、手元のエージェントに「各ホストのメモリの空きと CPU 使用率を比較し、負荷が高いホストの上位プロセスを教えて」と依頼できる。照会時点の状態を調べる用途に向いている。過去の測定値の保存やアラート通知は行わない。
+
 ## はじめに
 
 Linux（x86-64・ARM64）で次の 1 行を実行すると、最新の配布版を `~/.local/bin/hostmesh-mcp` にインストールする。Windows x64 はリリースの ZIP、macOS はソースから導入できる。[GitHub Releases](https://github.com/TakashiSasaki/hostmesh-mcp/releases/latest)・[OS 別の導入と検証](INSTALL.md)
@@ -23,7 +25,9 @@ curl -fsSL https://github.com/TakashiSasaki/hostmesh-mcp/releases/latest/downloa
 }
 ```
 
-複数ホストの監視には [`serve` でピアを起動](OPERATIONS.md#ピアを起動して監視する)し、監視用 HTTP の `/mcp` に接続する。証明書の発行やピア設定の編集には[管理用 STDIO MCP](ADMIN.md) を使う。
+監視用の `stdio` と HTTP は既定で読み取り専用。Linux でローカルプロセスの終了も許可する場合だけ、[明示的に有効にする](#ローカルプロセスの終了)。証明書の発行やピア設定の編集には[管理用 STDIO MCP](ADMIN.md) を使う。
+
+複数ホストの監視には [`serve` でピアを起動](OPERATIONS.md#ピアを起動して監視する)し、接続先を監視用 HTTP の `/mcp` に切り替える。既定の台帳は `stdio` と `serve` が共用するので、切り替え前にクライアントから `stdio` を停止する。並行起動時は `state_dir` を分ける。
 
 ## 対応環境
 
@@ -120,7 +124,11 @@ B の設定 `b.json` の例。
 }
 ```
 
-別々の端末で `./hostmesh-mcp serve -config a.json` と `./hostmesh-mcp serve -config b.json` を実行する。上の設定は同じ Linux ホストで試すためのもの。別ホストで使う場合は `peer.listen` のアドレス、`peer.advertise`、`peer.seeds` に閉域で到達できるアドレスを使う。平文モードでは `node_id` と台帳を参加ピアの申告として扱う。
+別々の端末で `./hostmesh-mcp serve -config a.json` と `./hostmesh-mcp serve -config b.json` を実行する。配布版を使う場合は `./hostmesh-mcp` をインストール先の絶対パスに置き換える。
+
+上の設定は同じ Linux ホストで試すためのもの。別ホストで使う場合は `peer.listen`、`peer.advertise`、`peer.seeds` に閉域で到達できるアドレスを使う。**平文モードにはピアの認証・暗号化がない。** ポートに到達できる相手が参加してホスト情報を照会できるので、接続元を信頼できる端末に限定するか、[mTLS](#ピア間の-mtls) を使う。
+
+監視クライアント用の `mcp_listen` はループバック専用。別の PC のクライアントから使う場合は、その PC もピアとして参加させるか、SSH ポート転送を使う。クライアントには Streamable HTTP と次の URL を指定する。
 
 MCP クライアントから A の `http://127.0.0.1:8787/mcp` に接続する。`host_list` で B の ID を確認し、`host_status` に `{"target":{"node_id":"B の ID"},"sections":["memory"]}` を渡す。接続は B が始めるが、A がその双方向リンクで B に採取を依頼できる。`target` を省略するとローカルを採取する。 `host_list` の `is_local: true` は、MCP クライアントが接続しているノードを示す。同じホスト名を持つピアは `node_id` で指定できる。
 
@@ -314,7 +322,9 @@ Linux コンテナではディストリビューションはコンテナ内の�
 
 ## ローカルプロセスの終了
 
-`server_version`、`host_list`、`host_status`、`process_status` は読み取り専用として通知する。`process_kill` は破壊的な書き込みツールとして通知し、接続先 MCP サーバーの Linux プロセスにシグナルを送る。stdio では利用できる。ループバックの HTTP で有効にするには、設定のトップレベルに `"allow_process_kill": true` を追加する。
+監視用 MCP で `process_kill` を許可するには、Linux で `hostmesh-mcp stdio -allow-process-kill` を起動するか、`serve` の設定のトップレベルに `"allow_process_kill": true` を追加する。MCP クライアントの引数なら `"args": ["stdio", "-allow-process-kill"]` を指定する。`server_config` の `allow_process_kill` で実効値を確認できる。
+
+`process_kill` は破壊的な書き込みツールとして通知し、接続先 MCP サーバー上のローカルプロセスにのみシグナルを送る。メッシュの別ホストには転送しない。管理用の `hostmesh-mcp mcp` と `admin` は別途、管理権限を持つ。
 
 `process_status` またはローカルの `host_status` のプロセス一覧から対象の `pid` と `process_identity` をコピーする。次の例の値を対象のプロセスに合わせて置き換える。
 

@@ -31,7 +31,7 @@ install_hostmesh() {
     fi
     mkdir -p "$directory"
     staging=$(mktemp -d "$directory/.hostmesh-install.XXXXXXXX")
-    trap 'rm -f "$staging/hostmesh-mcp"; rmdir "$staging"' EXIT
+    trap 'cd /; rm -f "$staging/hostmesh-mcp"; rmdir "$staging"' EXIT
     trap 'exit 1' HUP INT TERM
     cd "$staging"
 
@@ -46,6 +46,10 @@ install_hostmesh() {
     fi
     mv hostmesh-mcp "$target"
     printf 'Installed hostmesh-mcp %s at %s\n' "$version" "$target"
+    case ":${PATH:-}:" in
+        *:"$directory":*) ;;
+        *) printf 'Use the absolute path above or add %s to PATH.\n' "$directory" ;;
+    esac
 }
 
 install_hostmesh

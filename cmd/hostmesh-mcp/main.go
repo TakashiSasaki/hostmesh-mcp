@@ -72,6 +72,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	flags := flag.NewFlagSet("stdio", flag.ContinueOnError)
 	dir := flags.String("state-dir", "", "persistent state directory")
+	allowProcessKill := flags.Bool("allow-process-kill", false, "enable the destructive process_kill tool for local processes (Linux only)")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -98,7 +99,7 @@ func run(ctx context.Context, args []string) error {
 	s := &service.Service{State: store, Collect: status.Native(filesystems, version)}
 	fmt.Fprintf(os.Stderr, "hostmesh-mcp %s node_id=%s\n", version, store.Self().ID)
 	server := mcpserver.New(version, s)
-	allowKill := mcpserver.RegisterProcessKill(server, store.Self().ID, true)
+	allowKill := mcpserver.RegisterProcessKill(server, store.Self().ID, *allowProcessKill)
 	mcpserver.AddServerConfig(server, mcpserver.ServerConfig{
 		NodeID: store.Self().ID, MCPTransport: "stdio", StateDir: *dir, Filesystems: filesystems,
 		AllowProcessKill: allowKill, Peer: mcpserver.PeerSettings{Security: "disabled", SeedSource: "none"},

@@ -10,6 +10,8 @@
 
 ## 既存環境からの更新
 
+0.0.38 から Linux の監視用 `stdio` も既定で読み取り専用です。これまで `process_kill` を使っていた場合は、必要なクライアントだけ引数を `["stdio", "-allow-process-kill"]` に変更してください。管理用の `mcp` と `admin` の権限は変わりません。
+
 0.0.36 以降、`state.json`（ノード ID と台帳）と `state.lock`（排他ロック）の既定の保存先は次のとおりです。
 
 | OS | 既定の状態ディレクトリ |
@@ -39,15 +41,17 @@ curl -fsSL https://github.com/TakashiSasaki/hostmesh-mcp/releases/latest/downloa
 手動で導入する場合は、リリースページで `hostmesh-mcp-<版>-linux-amd64`（x86-64）または `hostmesh-mcp-<版>-linux-arm64`（ARM64）と `SHA256SUMS` を同じ空のディレクトリに保存します。`asset` をダウンロードしたファイル名に合わせてください。
 
 ```sh
-asset=hostmesh-mcp-0.0.37-linux-arm64
-awk -v file="$asset" '$2 == file' SHA256SUMS | sha256sum --check - &&
-  install -Dm755 "$asset" "$HOME/.local/bin/hostmesh-mcp"
+asset=hostmesh-mcp-0.0.38-linux-arm64
+awk -v file="$asset" '$2 == file' SHA256SUMS | sha256sum -c - &&
+  mkdir -p "$HOME/.local/bin" &&
+  cp "$asset" "$HOME/.local/bin/hostmesh-mcp" &&
+  chmod 755 "$HOME/.local/bin/hostmesh-mcp"
 ```
 
 GitHub のリリース証明も検証する場合は、`gh release verify-asset` 対応の GitHub CLI で、ファイル名を変更する前に次のように実行します。タグとファイル名は取得した版に合わせます。
 
 ```sh
-gh release verify-asset v0.0.37 hostmesh-mcp-0.0.37-linux-arm64 -R TakashiSasaki/hostmesh-mcp
+gh release verify-asset v0.0.38 hostmesh-mcp-0.0.38-linux-arm64 -R TakashiSasaki/hostmesh-mcp
 ```
 
 導入後は[起動と MCP クライアントの設定](#起動と-mcp-クライアントの設定)へ進んでください。
@@ -75,7 +79,7 @@ CGO_ENABLED=0 go build -trimpath -o "$HOME/.local/bin/hostmesh-mcp" ./cmd/hostme
 printf '%s\n' "$HOME/.local/bin/hostmesh-mcp"
 ```
 
-メッシュのピアとして起動する場合は、設定ファイルを新規作成するディレクトリで次を実行します。ひな型はローカルで試すためのループバック設定です。別ホストから参加する場合は待受・広告アドレスを先に編集してください。[2 台を接続する手順](README.md#2-台を接続する)
+メッシュのピアとして起動する場合は、同じ台帳を使う `stdio` を停止してから、設定ファイルを新規作成するディレクトリで次を実行します。ひな型はローカルで試すためのループバック設定です。別ホストから参加する場合は待受・広告アドレスと接続元の制限を先に確認してください。[2 台を接続する手順](README.md#2-台を接続する)
 
 ```sh
 "$HOME/.local/bin/hostmesh-mcp" config example > peer.json
@@ -105,7 +109,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOARM64=v8.0 go build -trimpath -o hostmes
 2. PowerShell で次を実行します。`$version` を取得した版に合わせてください。ZIP の SHA-256 が一致すると、実行ファイルをユーザーの `AppData\Local\Programs\hostmesh-mcp` に展開します。
 
    ```powershell
-   $version = '0.0.37'
+   $version = '0.0.38'
    $name = "hostmesh-mcp-$version-windows-amd64.zip"
    $zip = Join-Path "$HOME\Downloads" $name
    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash
