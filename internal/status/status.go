@@ -28,9 +28,11 @@ type Node struct {
 
 type Host struct {
 	Node
-	IsLocal    bool       `json:"is_local"`
-	Connection string     `json:"connection_state"`
-	LastSeenAt *time.Time `json:"last_seen_at"`
+	IsLocal          bool       `json:"is_local"`
+	Connection       string     `json:"connection_state"`
+	LastSeenAt       *time.Time `json:"last_seen_at"`
+	Route            *Route     `json:"route,omitempty" jsonschema:"Current route from this MCP server if connected. A live query may use a different route."`
+	RecordValidUntil *time.Time `json:"record_valid_until,omitempty" jsonschema:"Earliest certificate expiry in the verified mTLS directory record chain. Not a live renewal or revocation check."`
 }
 
 type Target struct {

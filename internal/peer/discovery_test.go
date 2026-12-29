@@ -225,6 +225,34 @@ func runScale(t *testing.T, star bool) {
 		t.Fatalf("bad scale result %+v", r)
 	}
 	t.Logf("%d nodes and %d links converged in %s", count, expectedLinks, time.Since(started))
+	var overview struct {
+		Hosts []struct {
+			ID     string `json:"node_id"`
+			Status string
+			Route  status.Route
+			Memory status.Memory
+		}
+	}
+	mcpCall(t, source, "mesh_overview", map[string]any{"sections": []string{"memory"}}, &overview)
+	expected := make(map[string]uint64, count)
+	for i, p := range peers {
+		expected[p.dir.Self().ID] = uint64(i + 1)
+	}
+	for _, h := range overview.Hosts {
+		wantRoute := route
+		if h.ID == source.dir.Self().ID {
+			wantRoute = "local"
+		} else if h.ID == peers[0].dir.Self().ID {
+			wantRoute = "direct"
+		}
+		if h.Status != "ok" || expected[h.ID] == 0 || h.Memory.TotalBytes != expected[h.ID] || h.Route.Kind != wantRoute {
+			t.Fatalf("wrong overview row: %+v", h)
+		}
+		delete(expected, h.ID)
+	}
+	if len(expected) != 0 {
+		t.Fatalf("overview missed %d hosts", len(expected))
+	}
 	samples := make([]time.Duration, count)
 	var queries sync.WaitGroup
 	slots := make(chan struct{}, 8)

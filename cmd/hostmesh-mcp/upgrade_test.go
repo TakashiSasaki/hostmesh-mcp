@@ -64,6 +64,11 @@ func TestSameHostUpgrade(t *testing.T) {
 				t.Fatal("expected two peers on the same host")
 			}
 			checkUpgradePeer(t, session, old.id, previous)
+			selected := map[string]any{"targets": []status.Target{{ID: next.id}, {ID: old.id}}, "sections": []string{"system"}}
+			overview := readOverview(t, t.Context(), session, selected)
+			if len(overview.Hosts) != 2 || overview.Hosts[0].ID != next.id || overview.Hosts[0].ServerVersion != current || overview.Hosts[1].ID != old.id || overview.Hosts[1].ServerVersion != previous {
+				t.Fatalf("wrong version or target order during overlap: %+v", overview)
+			}
 			if err := old.process.Signal(syscall.SIGTERM); err != nil {
 				t.Fatal(err)
 			}
@@ -76,6 +81,19 @@ func TestSameHostUpgrade(t *testing.T) {
 				t.Fatal("old process did not terminate")
 			}
 			checkUpgradePeer(t, session, next.id, current)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			for {
+				overview = readOverview(t, ctx, session, selected)
+				if overview.Summary.Unreachable == 1 && overview.Hosts[1].ErrorCode == "UNREACHABLE" && overview.Hosts[0].ServerVersion == current {
+					break
+				}
+				select {
+				case <-time.After(25 * time.Millisecond):
+				case <-ctx.Done():
+					t.Fatalf("offline peer not accounted for: %+v", overview)
+				}
+			}
 		})
 	}
 }

@@ -80,6 +80,13 @@ func linkInitiator(p *Peer, id string) string {
 
 func mcpRead(t *testing.T, backend *Peer, target string) status.Result {
 	t.Helper()
+	var r status.Result
+	mcpCall(t, backend, "host_status", map[string]any{"target": map[string]string{"node_id": target}, "sections": []string{"memory"}}, &r)
+	return r
+}
+
+func mcpCall(t *testing.T, backend *Peer, name string, args, dst any) {
+	t.Helper()
 	http := httptest.NewServer(mcpserver.HTTP(mcpserver.New("test", backend)))
 	defer http.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
@@ -90,20 +97,17 @@ func mcpRead(t *testing.T, backend *Peer, target string) status.Result {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	x, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "host_status",
-		Arguments: map[string]any{"target": map[string]string{"node_id": target}, "sections": []string{"memory"}}})
+	x, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
 	if err != nil || x.IsError {
-		t.Fatalf("MCP host_status = %+v, err = %v", x, err)
+		t.Fatalf("MCP %s = %+v, err = %v", name, x, err)
 	}
 	b, err := json.Marshal(x.StructuredContent)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var r status.Result
-	if err := json.Unmarshal(b, &r); err != nil {
+	if err := json.Unmarshal(b, dst); err != nil {
 		t.Fatal(err)
 	}
-	return r
 }
 
 func TestDirect(t *testing.T) {

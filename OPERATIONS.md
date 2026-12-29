@@ -50,7 +50,7 @@ cd "$trial_dir" || exit 1
 ```sh
 MCP_URL='http://127.0.0.1:8787/mcp'
 mcp_post() {
-  curl -fsS --max-time 10 "$MCP_URL" \
+  curl -fsS --max-time 30 "$MCP_URL" \
     -H 'Content-Type: application/json' \
     -H 'Accept: application/json, text/event-stream' \
     -H 'MCP-Protocol-Version: 2025-06-18' --data-binary "$1"
@@ -61,6 +61,14 @@ mcp_post '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"host_s
 ```
 
 最後の応答では `result.structuredContent.node.node_id` を起動時のノード ID と照合し、`result.structuredContent.sections.memory.total_bytes` で対象ホストの総メモリを確認できます。
+
+続けて、CPU 使用率が高い 5 台と照会に問題のあったホストをまとめて確認できます。
+
+```sh
+mcp_post '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mesh_overview","arguments":{"top":{"by":"cpu","count":5}}}}'
+```
+
+一括照会は同時に 8 台まで、全体で最長 20 秒です。別の一括照会の処理中には `BUSY` を返します。応答時間を短くするには、[対象ホストや採取項目を絞ります](README.md#メッシュの一括照会)。
 
 ## CA の新設・登録・失効
 

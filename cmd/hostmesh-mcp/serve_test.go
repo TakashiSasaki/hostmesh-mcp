@@ -133,7 +133,7 @@ func TestServeRelayProcesses(t *testing.T) {
 func testServeRelay(t *testing.T, mk func() peerConfig) {
 	hub := mk()
 	hub.Listen, hub.Relay = "127.0.0.1:0", true
-	c := startServeProcess(t, config{Peer: hub})
+	c := startServeProcess(t, config{Peer: hub, Filesystems: []string{defaultFilesystemRoot()}})
 	edge := func() peerConfig {
 		cfg := mk()
 		cfg.Seeds = []string{c.peer}
@@ -216,15 +216,31 @@ func testServeRelay(t *testing.T, mk func() peerConfig) {
 		t.Fatal(err)
 	}
 	localFound, remoteFound := false, false
+	routes := map[string]status.Route{a.id: {Kind: "local"}, b.id: {Kind: "relay", RelayID: c.id}, c.id: {Kind: "direct"}}
 	for _, host := range listed.Hosts {
 		if host.IsLocal != (host.ID == a.id) {
 			t.Fatalf("wrong local marker for %s", host.ID)
+		}
+		if host.Route == nil || *host.Route != routes[host.ID] || (host.RecordValidUntil != nil) != (hub.CertFile != "") {
+			t.Fatalf("wrong directory route or record validity: %+v", host)
+		}
+		if host.RecordValidUntil != nil && !host.RecordValidUntil.After(time.Now()) {
+			t.Fatalf("unexpected record expiry: %v", host.RecordValidUntil)
 		}
 		localFound = localFound || host.ID == a.id
 		remoteFound = remoteFound || host.ID == b.id
 	}
 	if !localFound || !remoteFound {
 		t.Fatalf("host_list is missing A or B: %+v", listed.Hosts)
+	}
+	overview := readOverview(t, ctx, session, map[string]any{"sections": []string{"memory", "filesystems"}})
+	if len(overview.Hosts) != 3 || overview.Summary.OK != 1 || overview.Summary.Partial != 2 {
+		t.Fatalf("partial overview: %+v", overview)
+	}
+	for _, h := range overview.Hosts {
+		if h.Route != routes[h.ID] || h.Memory == nil || h.Memory.TotalBytes == 0 {
+			t.Fatalf("overview lost a route or metric: %+v", h)
+		}
 	}
 	for _, failureCase := range []struct{ nodeID, path string }{{"", missingA}, {b.id, missingB}} {
 		args := map[string]any{"sections": []string{"filesystems"}}

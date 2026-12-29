@@ -332,7 +332,8 @@ func serveGeneration(ctx context.Context, version string, c *config, security *p
 	}, leaf)
 	mcpserver.AddProcessStatus(mcp, dir.Self().ID)
 	handler := mcpserver.HTTP(mcp)
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	// A full overview may need several waves of one-second CPU samples.
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: mcpserver.OverviewTimeout + 10*time.Second, IdleTimeout: 30 * time.Second}
 	fmt.Fprintf(os.Stderr, "MCP listening on http://%s/mcp\n", mcpListener.Addr())
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(mcpListener) }()

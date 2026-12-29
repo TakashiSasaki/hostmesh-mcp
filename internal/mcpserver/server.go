@@ -29,7 +29,7 @@ func New(version string, backend Backend) *mcp.Server {
 		func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, serverVersion, error) {
 			return nil, serverVersion{Name: serverName, Version: version}, nil
 		})
-	mcp.AddTool(server, &mcp.Tool{Name: "host_list", Description: "List known hosts and their connection state. is_local identifies the node serving this MCP connection.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+	mcp.AddTool(server, &mcp.Tool{Name: "host_list", Description: "List known hosts, current routes and verified mTLS directory record expiry, without sampling hosts. is_local identifies the node serving this MCP connection. Use mesh_overview to compare live metrics.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 		func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, hostList, error) {
 			return nil, hostList{Hosts: backend.List()}, nil
 		})
@@ -46,5 +46,6 @@ func New(version string, backend Backend) *mcp.Server {
 			}
 			return nil, result, err
 		})
+	addMeshOverview(server, backend)
 	return server
 }

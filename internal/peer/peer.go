@@ -136,12 +136,24 @@ func (p *Peer) List() []status.Host {
 			h.LastSeenAt = &seen
 			h.Connection = "disconnected"
 		}
-		if h.IsLocal || live(p.links[n.ID]) || p.relayForLocked(n.ID) != nil {
-			h.Connection = "connected"
-		}
-		if h.IsLocal {
+		switch {
+		case h.IsLocal:
+			h.Route = &status.Route{Kind: "local"}
 			now := time.Now().UTC()
 			h.LastSeenAt = &now
+		case live(p.links[n.ID]):
+			h.Route = &status.Route{Kind: "direct"}
+		default:
+			if via := p.relayForLocked(n.ID); via != nil {
+				h.Route = &status.Route{Kind: "relay", RelayID: via.remote}
+			}
+		}
+		if h.Route != nil {
+			h.Connection = "connected"
+		}
+		if p.config.TLS != nil && n.Proof != nil && !n.Proof.ValidUntil.IsZero() {
+			until := n.Proof.ValidUntil.UTC()
+			h.RecordValidUntil = &until
 		}
 		out = append(out, h)
 	}

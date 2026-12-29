@@ -87,7 +87,7 @@ func TestRelayAndRecovery(t *testing.T) {
 	expectCode(t, err, "UNREACHABLE")
 	for _, h := range a.List() {
 		if h.ID == bID {
-			if h.Connection != "disconnected" || h.LastSeenAt == nil {
+			if h.Connection != "disconnected" || h.LastSeenAt == nil || h.Route != nil {
 				t.Fatalf("incorrect offline host: %+v", h)
 			}
 			return

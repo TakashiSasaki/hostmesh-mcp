@@ -46,7 +46,7 @@ func TestStdio(t *testing.T) {
 		}
 		tools, err := session.ListTools(ctx, nil)
 		wantKill := optIn && runtime.GOOS == "linux"
-		wantTools := 5
+		wantTools := 6
 		if wantKill {
 			wantTools++
 		}
