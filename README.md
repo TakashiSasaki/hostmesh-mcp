@@ -45,6 +45,7 @@ Windows 版は Windows ホスト上で動く読み取り専用の `hostmesh-mcp.
 | MCP クライアントでこのホストを監視する | [ローカル監視用の STDIO 接続](#ビルドと単体起動)・[監視ツールと入力例](#状態照会)・[起動済みピアに curl で照会](OPERATIONS.md#curl-で監視用-mcp-を照会する) |
 | 1 台の MCP エンドポイント経由で別ホストも監視する | [2 台の設定と初めてのリモート照会](#2-台を接続する)・[ピア間の mTLS](#ピア間の-mtls) |
 | 全台を比較し、負荷の高いホストや応答しないピアを探す | [メッシュの一括照会](#メッシュの一括照会) |
+| サービスが停止してプロセス一覧から消えたときに調べる | [サービスの状態](#サービスの状態) |
 | **管理者が手動で運用する** | [CLI 管理ガイド](OPERATIONS.md)（設定、起動・停止、証明書、常駐・更新） |
 | **エージェントに管理を任せる** | [エージェント管理ガイド](ADMIN.md)（管理 MCP の接続設定、シェル経由の操作、依頼例） |
 | CA を立てて参加申請を承認・失効する | [CA ホストと参加ピアで行う手順](CA.md) |
@@ -322,6 +323,7 @@ CPU 負荷を調べるときは、最初の `sections` と `top.by`、次の `pr
 | `swap` | Linux のスワップ有効状態と総量、使用量、空き容量（バイト）。 |
 | `network` | 対象ノードから見たインターフェース名、稼働フラグ、MTU、IPv4・IPv6 のプレフィックス付きアドレス。`peer.share_addresses: false` のノードはピア向け応答でアドレスを空にする。 |
 | `processes` | 対象から見えるプロセスの PID、名前、CPU 使用率、常駐メモリ。既定は CPU 使用率が高い順に最大 100 件。採取件数、読み取れなかった件数、打ち切りの有無を添える。 |
+| `services` | 採取元の管理者が指定した OS サービスの状態。既定は無効。[設定例](#サービスの状態) |
 | `storage` | マウント先、マウント元、ファイルシステムの種類、読み取り専用状態と、Linux から見えるディスク、パーティション、論理ボリューム。 |
 | `clock` | 照会先の現在時刻、タイムゾーンの略称、UTC からのオフセット（秒）。 |
 
@@ -330,6 +332,34 @@ CPU 負荷を調べるときは、最初の `sections` と `top.by`、次の `pr
 メモリ順には照会の入口・中継・対象のすべてで 0.0.40 以降が必要。旧版の経路で順序を確認できない場合は `UNSUPPORTED_PROCESS_SORT` を返す。CPU 順なら入口だけを更新しても件数を絞れる。
 
 プロセスの CPU 使用率は約 1 秒間隔の 2 サンプルから計算し、1 コアを使い切ると 100% になる。計測中に起動したプロセスなど、差分を取れない場合は `cpu_percent` が `null` になる。同じ照会で `cpu` と `processes` を指定すると、計測区間が重なる。Docker では採取元コンテナから見えるプロセスとインターフェースが返る。
+
+## サービスの状態
+
+例えば「Web サーバーが応答しないので、`web-01` の Caddy が停止したのか、再起動を繰り返しているのかを調べて」と依頼できる。まず **監視されるホスト** の `peer.json` で、共有してよいサービス名をトップレベルの `services` に指定する。次は Linux の例。既存の `peer` や `state_dir` はそのまま残す。
+
+```json
+{"services":["caddy.service","systemd-journald.service"]}
+```
+
+`hostmesh-mcp config check -config peer.json` で検査してからピアを再起動する。名前と状態は監視用 MCP クライアントと、このホストを照会できるピアに返る。未設定または `[]` の場合は OS のサービス管理機能に問い合わせず、`configured: false` と空の `items` が返る。
+
+| 対象 OS | 名前の例 | 取得範囲 |
+| --- | --- | --- |
+| Linux | `caddy.service` | systemd のシステムユニット。状態に加え、取得できる場合は `sub_state`、直近の `result`、自動再起動回数 `restarts`。 |
+| Windows | `EventLog` | Windows のサービス名を指定する。停止時は取得できれば `last_exit_code` も返る。 |
+| macOS | `com.example.worker` | 実行プロセスの launchd ドメインで見えるラベル。取得できれば前回の終了状態も返る。 |
+
+最大 16 件、各 1〜255 バイト。英数字と `_`、`.`、`@`、`:`、`-` が使え、Windows では名前の途中の空白も使える。重複、先頭の `-`、パス、ワイルドカードは不可。Linux では末尾の `.service` まで指定する。単体監視なら `hostmesh-mcp stdio -service caddy.service -service systemd-journald.service` のように起動する。実際の指定はローカルの `server_config.services` で確認できる。
+
+監視用 MCP で次の引数を **`host_status`** に渡す。ローカルを調べる場合は `target` を省く。呼び出し側からサービス名を追加したり、サービスを起動・停止したりする操作はない。
+
+```json
+{"target":{"hostname":"web-01"},"sections":["services"]}
+```
+
+- `sections.services.items` の各行に `name` と `state` が入る。`active` は稼働、`inactive` は停止・待機、`failed` は失敗、`transitioning` は状態遷移中、`paused` は一時停止。要求に応じて起動するジョブでは待機が正常なこともある。再起動が続いているかは、時間を置いて `restarts` が増えるかを確認する。
+- `missing` は照会範囲に見つからない状態。`unknown` の場合は `error_code` を確認する。systemd がない小型 Linux 機器など、管理機能に接続できないときは `section_errors.services` を確認する。サービスの稼働状態だけでは Web サイト自体の応答までは分からない。
+- 入口・中継・対象ともに 0.0.42 以降が必要。`UNSUPPORTED_SECTION` の場合は対象と中継の版を確認し、更新前は `services` を外してほかの項目を照会する。手元では `hostmesh-mcp help services` で入力例を確認できる。
 
 ## OS とカーネル
 

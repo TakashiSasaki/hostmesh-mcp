@@ -147,7 +147,7 @@ func (a *adminServer) addConfigurations(s *mcp.Server) {
 		Join bool `json:"join,omitempty" jsonschema:"Generate an outbound peer with initial seeds"`
 		MTLS bool `json:"mtls,omitempty" jsonschema:"Include CA certificate and key file settings"`
 	}
-	adminTool(s, "peer_config_example", "Generate editable peer settings. Top-level mcp_listen is the HTTP listener (127.0.0.1:0 requests an available port); peer.listen is the mesh listener. Set a unique state_dir for concurrent peers. Install via config_save.", true, false, func(_ context.Context, in example) (adminResult, error) {
+	adminTool(s, "peer_config_example", "Generate editable peer settings. Top-level mcp_listen is the HTTP listener (127.0.0.1:0 requests an available port). peer.listen is the mesh listener. Set a unique state_dir for concurrent peers. Keep services empty unless authorized to share named OS service states with monitoring clients and peers. Install via config_save.", true, false, func(_ context.Context, in example) (adminResult, error) {
 		return adminResult{"config": peerExample(in.Join, in.MTLS)}, nil
 	})
 	adminTool(s, "ca_config_example", "Generate editable EST authority settings.", true, false, func(context.Context, noArgs) (adminResult, error) {

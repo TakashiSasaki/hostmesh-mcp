@@ -45,5 +45,5 @@ func peerExample(join, mtls bool) map[string]any {
 		peer.CertFile = "/etc/hostmesh-mcp/node.pem"
 		peer.KeyFile = "/etc/hostmesh-mcp/node.key"
 	}
-	return map[string]any{"mcp_listen": "127.0.0.1:8787", "peer": peer}
+	return map[string]any{"mcp_listen": "127.0.0.1:8787", "services": []string{}, "peer": peer}
 }

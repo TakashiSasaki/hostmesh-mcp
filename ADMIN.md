@@ -106,6 +106,12 @@ hostmesh-mcp admin call config_read '{"kind":"peer"}' |
   hostmesh-mcp admin call config_save -
 ```
 
+## 監視する OS サービスの指定
+
+利用者が共有を許可したサービス名だけを、対象ピアの設定に追加する。たとえば Linux の Caddy を監視するには `config_read({"kind":"peer"})` で設定を読み、トップレベルの `services` を `["caddy.service"]` にする。既存の名前があれば必要に応じて残す。`config_save` には設定全体と元の `expected_sha256` を渡す。検査と再起動後、監視用 MCP の `server_config` で有効な名前を確認する。
+
+状態の確認は監視用 MCP の [`host_status` の `services`](README.md#サービスの状態) を使う。管理用 MCP の `service_status` は、その管理セッションが起動したピア・CA・監督プロセスを表示する。監視対象の OS サービスを起動・停止する権限は追加されない。
+
 ## 起動・停止と更新
 
 `mcp_listen` はトップレベルの監視 HTTP 設定で、ループバックに対して待ち受ける。`peer.listen` がピア間通信の設定であり、mTLS はこの通信に適用する。テストで空きポートを使うには `mcp_listen: "127.0.0.1:0"` と `peer.listen: "127.0.0.1:0"` を指定し、`peer.advertise` の固定値を外す。`state_dir` をピアごとに分ける。`peer_start` の `details.mcp_url` と `details.peer_listen` に実際の値が入る。ピア設定内の相対パスはプロセスの作業ディレクトリ、CA 設定内の相対パスは CA 設定ファイルのディレクトリが基準。

@@ -28,6 +28,7 @@ type config struct {
 	MCPListen        string     `json:"mcp_listen"`
 	StateDir         string     `json:"state_dir"`
 	Filesystems      []string   `json:"filesystems"`
+	Services         []string   `json:"services,omitempty"`
 	Peer             peerConfig `json:"peer"`
 }
 
@@ -134,6 +135,9 @@ func readConfig(path string) (config, error) {
 		if !filepath.IsAbs(path) {
 			return c, fmt.Errorf("filesystem path must be absolute: %q", path)
 		}
+	}
+	if err := status.ValidateServices(c.Services); err != nil {
+		return c, err
 	}
 	return c, nil
 }
@@ -292,7 +296,7 @@ func serveGeneration(ctx context.Context, version string, c *config, security *p
 			return false, err
 		}
 		return dir.UpdateSelf(info)
-	}}, peerListener, dir, status.Native(c.Filesystems, version), nil, nil)
+	}}, peerListener, dir, status.Native(c.Filesystems, c.Services, version), nil, nil)
 	defer p.Close()
 	fmt.Fprintf(os.Stderr, "hostmesh-mcp %s node_id=%s\n", version, dir.Self().ID)
 	if peerListener != nil {
@@ -328,7 +332,7 @@ func serveGeneration(ctx context.Context, version string, c *config, security *p
 	allowKill := mcpserver.RegisterProcessKill(mcp, dir.Self().ID, c.AllowProcessKill)
 	mcpserver.AddServerConfig(mcp, mcpserver.ServerConfig{
 		NodeID: dir.Self().ID, MCPTransport: "http", MCPListen: mcpListener.Addr().String(),
-		StateDir: c.StateDir, Filesystems: c.Filesystems, AllowProcessKill: allowKill, Peer: runtimePeer,
+		StateDir: c.StateDir, Filesystems: c.Filesystems, Services: c.Services, AllowProcessKill: allowKill, Peer: runtimePeer,
 	}, leaf)
 	mcpserver.AddProcessStatus(mcp, dir.Self().ID)
 	handler := mcpserver.HTTP(mcp)

@@ -3,6 +3,7 @@ package peer
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"time"
 
@@ -28,13 +29,14 @@ type outgoingFrame struct {
 }
 
 type link struct {
-	owner     *Peer
-	ctx       context.Context
-	stop      context.CancelFunc
-	id        string
-	initiator string
-	remote    string
-	tx        chan outgoingFrame
+	owner            *Peer
+	ctx              context.Context
+	stop             context.CancelFunc
+	id               string
+	initiator        string
+	remote           string
+	supportsServices bool
+	tx               chan outgoingFrame
 	// Reachability is protected by owner.mu.
 	reachable   map[string]bool
 	reportedAt  time.Time
@@ -122,6 +124,7 @@ func (p *Peer) runStream(s stream, id, expectedID, seed string, established func
 	if h == nil || h.Version != 1 || !validID(h.LinkId) || id != "" && h.LinkId != id {
 		return false
 	}
+	l.supportsServices = slices.Contains(h.Sections, "services")
 	n, err := nodeFromWire(h.Node)
 	if err != nil || n.ID == self.ID || p.denied(n.ID) || expectedID != "" && n.ID != expectedID {
 		return false
@@ -303,6 +306,9 @@ func (l *link) receive(frame *wire.Frame) bool {
 }
 
 func (l *link) query(ctx context.Context, target string, q status.Query, origin string) (status.Result, error) {
+	if !l.supportsServices && slices.Contains(q.Sections, "services") {
+		return status.Result{}, status.Error("UNSUPPORTED_SECTION", "services requires 0.0.42 or later on the target and any relay; retry without services or upgrade the path")
+	}
 	id := uuid.NewString()
 	reply := make(chan *wire.StatusResponse, 1)
 	l.mu.Lock()

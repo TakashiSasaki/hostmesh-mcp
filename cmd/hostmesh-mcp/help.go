@@ -38,7 +38,22 @@ server (hostmesh-mcp mcp).
    {"target":{"node_id":"ID"},"sections":["processes"],"process_sort":"memory","process_limit":5}
    If UNSUPPORTED_PROCESS_SORT is returned, upgrade the target and any relay
    to 0.0.40 or later. For a CPU investigation replace memory with cpu in
-   both calls. Allow up to 20 seconds for a 100-host CPU comparison.`,
+   both calls. Allow up to 20 seconds for a 100-host CPU comparison.
+4. For a stopped service use host_status {"sections":["services"]}.
+   Only names configured on the target are shared. If configured is false,
+   service monitoring is disabled. See hostmesh-mcp help services.`,
+	"services": `Read the state of up to 16 services with host_status {"sections":["services"]}.
+Use the top-level services array in peer.json or repeat -service with stdio.
+Examples for the target OS:
+  Linux    "services":["caddy.service"]     (systemd system units)
+  Windows  "services":["EventLog"]          (service names, not display names)
+  macOS    "services":["com.example.job"]   (launchd labels in the current domain)
+  Local    hostmesh-mcp stdio -service caddy.service   (Linux)
+Use exact names. No patterns, paths or shell commands. An empty list disables
+collection. In serve mode, clients and authorized peers can see the configured
+names and states. Apply changes with config check and restart the peer.
+Missing means not found in the visible domain. An inactive on-demand job can
+be healthy. A query error is not evidence that a service stopped.`,
 	"enrollment": `First enrollment (local CLI operations; ca serve does not need to be running)
    For a newly created CA, ca.json below means <bootstrap-directory>/online/ca.json.
 1. Joining peer: hostmesh-mcp peer csr -dir mesh-peer
@@ -95,7 +110,7 @@ See hostmesh-mcp help enrollment for the profile format and an example.`,
 	"config example":    "hostmesh-mcp config example [-join] [-mtls]\nPrint a peer JSON template. -join dials an existing peer; -mtls includes the CA, certificate and key settings. Replace sample endpoints and paths.",
 	"config check":      "hostmesh-mcp config check -config <peer.json>\nValidate peer settings and configured credentials.",
 	"serve":             "hostmesh-mcp serve -config <peer.json>\nStart a peer. Generate a template with: hostmesh-mcp config example > peer.json",
-	"stdio":             "hostmesh-mcp stdio [-state-dir <directory>] [-allow-process-kill]\nRun a local monitoring MCP server on standard input and output. Tools are read-only by default.\nLinux only: -allow-process-kill enables process_kill for local processes.\nStop this server before using the same state directory with serve.",
+	"stdio":             "hostmesh-mcp stdio [-state-dir <directory>] [-service <name>] [-allow-process-kill]\nRun a local monitoring MCP server on standard input and output. Tools are read-only by default.\nRepeat -service to monitor configured service names (see help services).\nLinux only: -allow-process-kill enables process_kill for local processes.\nStop this server before using the same state directory with serve.",
 	"supervise":         "hostmesh-mcp supervise -config <updater.json>\nSupervise and update a Linux peer.",
 	"update":            "hostmesh-mcp update {check|apply} -config <updater.json> (Linux)",
 	"update check":      "hostmesh-mcp update check -config <updater.json>\nCheck for a Linux peer update.",

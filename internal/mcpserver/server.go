@@ -44,7 +44,7 @@ func New(version string, backend Backend) *mcp.Server {
 		func(_ context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, hostList, error) {
 			return nil, hostList{Hosts: backend.List()}, nil
 		})
-	mcp.AddTool(server, &mcp.Tool{Name: "host_status", Description: "Read one host. Omit target for local. Select system (OS and kernel), cpu, memory, filesystems, swap, network, processes, storage (mounts and devices) or clock (UTC and local time). For top processes use sections [\"processes\"], process_sort cpu or memory and process_limit 5. Use mesh_overview to compare hosts.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
+	mcp.AddTool(server, &mcp.Tool{Name: "host_status", Description: "Read one host. Omit target for local. Select system (OS and kernel), cpu, memory, filesystems, swap, network, processes, storage (mounts and devices), clock (UTC and local time) or services (only names configured on that host). For top processes use sections [\"processes\"], process_sort cpu or memory and process_limit 5. Use mesh_overview to compare hosts.", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, q status.Query) (*mcp.CallToolResult, status.Result, error) {
 			result, err := backend.Get(ctx, q)
 			return nil, result, statusError(err)

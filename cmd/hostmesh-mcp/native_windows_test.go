@@ -36,7 +36,7 @@ func TestWindowsNative(t *testing.T) {
 	a := startServeProcess(t, config{Peer: entry, MCPListen: "127.0.0.1:0", AllowProcessKill: true})
 	edge := ca.issue(t, uuid.NewString(), time.Now().Add(time.Hour))
 	edge.Seeds = []string{a.peer}
-	b := startServeProcess(t, config{Peer: edge, Filesystems: []string{defaultFilesystemRoot()}})
+	b := startServeProcess(t, config{Peer: edge, Filesystems: []string{defaultFilesystemRoot()}, Services: []string{"EventLog"}})
 	client := mcp.NewClient(&mcp.Implementation{Name: "windows-test", Version: "1"}, nil)
 	s, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: a.mcp}, nil)
 	if err != nil {
@@ -65,6 +65,9 @@ func TestWindowsNative(t *testing.T) {
 	}
 	checkKernelRelease(t, m.System)
 	checkClock(t, r)
+	if m.Services == nil || len(m.Services.Items) != 1 || m.Services.Items[0].Name != "EventLog" || m.Services.Items[0].State != "active" {
+		t.Fatalf("Windows service status unavailable: %+v, %v", m.Services, r.Errors)
+	}
 	if !hasRootMount(m.Storage) || m.Storage.BlockDevices == nil || !slices.ContainsFunc(*m.Storage.BlockDevices, func(d status.BlockDevice) bool { return d.Kind == "volume" && d.SizeBytes != nil && *d.SizeBytes > 0 }) {
 		t.Fatalf("expected Windows volume inventory: %+v, %v", m.Storage, r.Errors)
 	}

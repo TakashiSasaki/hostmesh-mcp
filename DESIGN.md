@@ -123,7 +123,19 @@ Linux の `system` は `/etc/os-release` の `ID`、`NAME`、`VERSION`、`VERSIO
 
 ### Linux の追加採取項目
 
-`host_status` で `sections` を明示した場合、`swap`、`network`、`processes`、`storage`、`clock` を選べる。対象ピア自身が採取し、直結または許可済み中継で返す。`network` はピア接続の接続先情報に加え、対象ノードのローカルインターフェースごとの状態とアドレスを取得する。`peer.share_addresses: false` は台帳のアドレス広告と、ピア向けのインターフェース応答の両方に適用する。
+`host_status` で `sections` を明示した場合、`swap`、`network`、`processes`、`storage`、`clock`、`services` を選べる。対象ピア自身が採取し、直結または許可済み中継で返す。`network` はピア接続の接続先情報に加え、対象ノードのローカルインターフェースごとの状態とアドレスを取得する。`peer.share_addresses: false` は台帳のアドレス広告と、ピア向けのインターフェース応答の両方に適用する。
+
+### OS サービスの監視
+
+`services` は明示的な要求がある場合だけ、採取元で設定された名前を設定順に最大 16 件返す。名前は起動時に検証し、照会 RPC で名前やコマンドを受け取る経路は設けない。既定は無効。台帳にはサービス名を含めない。各リンクで相手の `Hello.sections` を確認し、非対応の中継・採取元があれば `UNSUPPORTED_SECTION` を返す。
+
+- Linux は [systemd のユニット状態](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.systemd1.html) を `systemctl --system show` で一括照会する。別名に対応し、ユニット定義の読み込み状態と稼働状態を分けて判定する。
+- Windows はローカル SCM に接続し、各サービスに対して `SERVICE_QUERY_STATUS` だけを要求する。[QueryServiceStatusEx](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-queryservicestatusex) の停止状態と終了コードを使う。[1077](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-) は OS 起動後に未起動のため `inactive` とする。
+- macOS は [launchctl list](https://keith.github.io/xcode-man-pages/launchctl.1.html) の PID・終了状態・ラベルの表から設定済みラベルだけを選ぶ。PID がないジョブは `inactive` とする。別ドメインは対象外。
+
+同一採取元のサービス照会は同時に 1 回、採取用コンテキストの期限は 2 秒。Linux と macOS ではシェルを使わず固定パスのコマンドを 1 回起動し、標準出力の取り込みは最大 1 MiB に制限する。プロセスの引数、環境変数、管理コマンドの生出力を応答に含めない。
+
+### プロセスの採取
 
 `processes` は PID とプロセスの開始時刻を比較して CPU 時間の差分を取り、1 コアを 100% とする。差分が取れないプロセスは CPU 使用率を `null` にする。名前、PID、常駐メモリと、取得できる場合はプロセスの識別子 `process_identity` を返す。`cpu` も指定された照会では両方のサンプルを並行して採取する。
 

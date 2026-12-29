@@ -43,7 +43,7 @@ type Target struct {
 
 type Query struct {
 	Target       *Target  `json:"target,omitempty" jsonschema:"Omit to query the MCP server node. Otherwise use node_id alone or hostname with an optional ip"`
-	Sections     []string `json:"sections,omitempty" jsonschema:"Select one or more distinct sections: system, cpu, memory, filesystems, swap, network, processes, storage, clock. Omit for system, cpu, memory and filesystems"`
+	Sections     []string `json:"sections,omitempty" jsonschema:"Select one or more distinct sections: system, cpu, memory, filesystems, swap, network, processes, storage, clock, services. Omit for system, cpu, memory and filesystems. Services checks only names configured on the target."`
 	ProcessSort  string   `json:"process_sort,omitempty" jsonschema:"With processes only: cpu (default) or memory (resident bytes), highest first. Memory order requires 0.0.40 or later on the target and any relay."`
 	ProcessLimit *uint32  `json:"process_limit,omitempty" jsonschema:"With processes only: maximum rows from 1 to 100 (default 100). Use 5 for a short list."`
 }
@@ -190,6 +190,7 @@ type ProcessList struct {
 }
 
 type Sections struct {
+	Services    *ServiceList `json:"services,omitempty"`
 	Storage     *Storage     `json:"storage,omitempty"`
 	Swap        *Swap        `json:"swap,omitempty"`
 	Network     []Interface  `json:"network,omitempty"`
@@ -228,7 +229,7 @@ func Error(code, message string) *Failure {
 var standard = []string{"system", "cpu", "memory", "filesystems"}
 
 func SupportedSections() []string {
-	return slices.Concat(standard, []string{"swap", "network", "processes", "storage", "clock"})
+	return slices.Concat(standard, []string{"swap", "network", "processes", "storage", "clock", "services"})
 }
 
 func ValidateSections(sections []string) ([]string, error) {

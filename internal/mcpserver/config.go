@@ -36,6 +36,7 @@ type ServerConfig struct {
 	MCPListen        string              `json:"mcp_listen,omitempty"`
 	StateDir         string              `json:"state_dir"`
 	Filesystems      []string            `json:"filesystems"`
+	Services         []string            `json:"services" jsonschema:"Local names enabled for host_status services. An empty list disables service queries."`
 	AllowProcessKill bool                `json:"allow_process_kill"`
 	Peer             PeerSettings        `json:"peer"`
 	Certificate      *certificateSummary `json:"certificate,omitempty"`
@@ -55,6 +56,9 @@ func AddServerConfig(server *mcp.Server, cfg ServerConfig, leaf *x509.Certificat
 	}
 	if cfg.Filesystems == nil {
 		cfg.Filesystems = []string{}
+	}
+	if cfg.Services == nil {
+		cfg.Services = []string{}
 	}
 	withPEM := cfg
 	if leaf != nil {

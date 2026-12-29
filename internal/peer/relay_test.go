@@ -184,6 +184,12 @@ func forwardedRequest(target, origin string) *wire.StatusRequest {
 	return &wire.StatusRequest{TargetId: target, OriginId: origin, Sections: []string{"memory"}}
 }
 
+func TestServicesRequirePeerCapability(t *testing.T) {
+	l := &link{}
+	_, err := l.query(t.Context(), "target", status.Query{Sections: []string{"memory", "services"}}, "")
+	expectCode(t, err, "UNSUPPORTED_SECTION")
+}
+
 func TestLegacyProcessOrder(t *testing.T) {
 	// Simulate a legacy collector or relay that ignored the new options
 	// and returned the old CPU-only result without sorted_by.

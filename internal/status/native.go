@@ -19,7 +19,8 @@ type processCollection struct {
 	err  error
 }
 
-func Native(paths []string, version string) Collector {
+func Native(paths, services []string, version string) Collector {
+	monitor := serviceMonitor{names: slices.Clone(services)}
 	return func(ctx context.Context, node Node, q Query) (Result, error) {
 		sections := q.Sections
 		result := Result{Node: node, Route: Route{Kind: "local"}, Errors: make(map[string]string)}
@@ -74,6 +75,8 @@ func Native(paths []string, version string) Collector {
 				}
 			case "storage":
 				result.Sections.Storage, err = collectStorage(ctx, result.Errors)
+			case "services":
+				result.Sections.Services, err = monitor.collect(ctx, result.Errors)
 			case "filesystems":
 				for _, path := range paths {
 					if err := ctx.Err(); err != nil {

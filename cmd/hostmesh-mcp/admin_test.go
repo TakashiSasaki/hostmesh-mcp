@@ -87,6 +87,9 @@ func TestAdministration(t *testing.T) {
 		t.Fatal("revision mismatch")
 	}
 	save["expected_sha256"] = first["sha256"]
+	config["services"] = []string{"*.service"}
+	reject("config_save", save)
+	config["services"] = []string{"example.service"}
 	config["filesystems"] = []string{defaultFilesystemRoot()}
 	second := call("config_save", save)
 	reject("config_save", save)
@@ -103,6 +106,9 @@ func TestAdministration(t *testing.T) {
 	web, err := client.Connect(ctx, &mcp.StreamableClientTransport{Endpoint: endpoint}, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if services := callServerConfig(t, web, false).Services; len(services) != 1 || services[0] != "example.service" {
+		t.Fatalf("admin-saved service settings were not loaded: %v", services)
 	}
 	public, err := web.ListTools(ctx, nil)
 	if err != nil {

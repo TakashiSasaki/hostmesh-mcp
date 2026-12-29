@@ -72,6 +72,11 @@ func run(ctx context.Context, args []string) error {
 	}
 	flags := flag.NewFlagSet("stdio", flag.ContinueOnError)
 	dir := flags.String("state-dir", "", "persistent state directory")
+	var services []string
+	flags.Func("service", "allow read-only monitoring for this local service name (repeatable)", func(name string) error {
+		services = append(services, name)
+		return status.ValidateServices(services)
+	})
 	allowProcessKill := flags.Bool("allow-process-kill", false, "enable the destructive process_kill tool for local processes (Linux only)")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
@@ -96,12 +101,12 @@ func run(ctx context.Context, args []string) error {
 	}
 	defer store.Close()
 	filesystems := []string{defaultFilesystemRoot()}
-	s := &service.Service{State: store, Collect: status.Native(filesystems, version)}
+	s := &service.Service{State: store, Collect: status.Native(filesystems, services, version)}
 	fmt.Fprintf(os.Stderr, "hostmesh-mcp %s node_id=%s\n", version, store.Self().ID)
 	server := mcpserver.New(version, s)
 	allowKill := mcpserver.RegisterProcessKill(server, store.Self().ID, *allowProcessKill)
 	mcpserver.AddServerConfig(server, mcpserver.ServerConfig{
-		NodeID: store.Self().ID, MCPTransport: "stdio", StateDir: *dir, Filesystems: filesystems,
+		NodeID: store.Self().ID, MCPTransport: "stdio", StateDir: *dir, Filesystems: filesystems, Services: services,
 		AllowProcessKill: allowKill, Peer: mcpserver.PeerSettings{Security: "disabled", SeedSource: "none"},
 	}, nil)
 	mcpserver.AddProcessStatus(server, store.Self().ID)
