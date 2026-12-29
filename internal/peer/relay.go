@@ -99,7 +99,7 @@ func (p *Peer) serveRequest(ctx context.Context, source string, req *wire.Status
 	if p.denied(source) || p.denied(req.TargetId) {
 		return status.Result{}, status.Error("FORBIDDEN", "request is not permitted")
 	}
-	sections, err := status.ValidateSections(req.Sections)
+	q, err := (status.Query{Sections: req.Sections, ProcessSort: req.ProcessSort, ProcessLimit: req.ProcessLimit}).Validated()
 	if err != nil {
 		return status.Result{}, err
 	}
@@ -108,7 +108,7 @@ func (p *Peer) serveRequest(ctx context.Context, source string, req *wire.Status
 		return status.Result{}, status.Error("FORBIDDEN", "forwarded request is not permitted")
 	}
 	if req.TargetId == self.ID {
-		result, err := p.collectLocal(ctx, sections)
+		result, err := p.collectLocal(ctx, q)
 		if err == nil && p.config.HideInterfaceAddresses {
 			// Keep shared collector results independent of the peer's address policy.
 			result.Node.Addresses = []string{}
@@ -134,7 +134,7 @@ func (p *Peer) serveRequest(ctx context.Context, source string, req *wire.Status
 	default:
 		return status.Result{}, status.Error("BUSY", "relay request window is full")
 	}
-	r, err := target.query(ctx, req.TargetId, sections, source)
+	r, err := target.query(ctx, req.TargetId, q, source)
 	if err == nil {
 		r.Route = status.Route{Kind: "relay", RelayID: self.ID}
 	}

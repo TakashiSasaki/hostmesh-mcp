@@ -450,7 +450,10 @@ type StatusRequest struct {
 	Sections  []string               `protobuf:"bytes,3,rep,name=sections,proto3" json:"sections,omitempty"`
 	TimeoutMs uint32                 `protobuf:"varint,4,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
 	// Set by the single relay, using the identity of its incoming link.
-	OriginId      string `protobuf:"bytes,5,opt,name=origin_id,json=originId,proto3" json:"origin_id,omitempty"`
+	OriginId string `protobuf:"bytes,5,opt,name=origin_id,json=originId,proto3" json:"origin_id,omitempty"`
+	// Sort the entire visible set at the collector before limiting the reply.
+	ProcessSort   string  `protobuf:"bytes,6,opt,name=process_sort,json=processSort,proto3" json:"process_sort,omitempty"`
+	ProcessLimit  *uint32 `protobuf:"varint,7,opt,name=process_limit,json=processLimit,proto3,oneof" json:"process_limit,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -518,6 +521,20 @@ func (x *StatusRequest) GetOriginId() string {
 		return x.OriginId
 	}
 	return ""
+}
+
+func (x *StatusRequest) GetProcessSort() string {
+	if x != nil {
+		return x.ProcessSort
+	}
+	return ""
+}
+
+func (x *StatusRequest) GetProcessLimit() uint32 {
+	if x != nil && x.ProcessLimit != nil {
+		return *x.ProcessLimit
+	}
+	return 0
 }
 
 type StatusResponse struct {
@@ -1072,14 +1089,17 @@ const file_proto_hoststatus_peer_v1_peer_proto_rawDesc = "" +
 	"\n" +
 	"cert_chain\x18\b \x03(\fR\tcertChain\x12\x1c\n" +
 	"\tsignature\x18\t \x01(\fR\tsignature\"\v\n" +
-	"\tHeartbeat\"\x94\x01\n" +
+	"\tHeartbeat\"\xf3\x01\n" +
 	"\rStatusRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\ttarget_id\x18\x02 \x01(\tR\btargetId\x12\x1a\n" +
 	"\bsections\x18\x03 \x03(\tR\bsections\x12\x1d\n" +
 	"\n" +
 	"timeout_ms\x18\x04 \x01(\rR\ttimeoutMs\x12\x1b\n" +
-	"\torigin_id\x18\x05 \x01(\tR\boriginId\"\xa5\x02\n" +
+	"\torigin_id\x18\x05 \x01(\tR\boriginId\x12!\n" +
+	"\fprocess_sort\x18\x06 \x01(\tR\vprocessSort\x12(\n" +
+	"\rprocess_limit\x18\a \x01(\rH\x00R\fprocessLimit\x88\x01\x01B\x10\n" +
+	"\x0e_process_limit\"\xa5\x02\n" +
 	"\x0eStatusResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vresult_json\x18\x02 \x01(\fR\n" +
@@ -1189,6 +1209,7 @@ func file_proto_hoststatus_peer_v1_peer_proto_init() {
 		(*Frame_Reachability)(nil),
 		(*Frame_Renewal)(nil),
 	}
+	file_proto_hoststatus_peer_v1_peer_proto_msgTypes[4].OneofWrappers = []any{}
 	file_proto_hoststatus_peer_v1_peer_proto_msgTypes[12].OneofWrappers = []any{
 		(*RenewalStream_Open)(nil),
 		(*RenewalStream_Data)(nil),

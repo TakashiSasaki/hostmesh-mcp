@@ -86,7 +86,7 @@ func processReadError(err error) error {
 	}
 }
 
-func collectProcesses(ctx context.Context, nodeID string) (*ProcessList, error) {
+func collectProcesses(ctx context.Context, nodeID string, q Query) (*ProcessList, error) {
 	ctx, scope := processSamplingContext(ctx, nodeID)
 	first, _, err := processSnapshot(ctx, scope, false)
 	if err != nil {
@@ -103,12 +103,12 @@ func collectProcesses(ctx context.Context, nodeID string) (*ProcessList, error) 
 	if len(last) == 0 && skipped > 0 {
 		return nil, errors.New("could not sample visible processes")
 	}
-	list := summarizeProcesses(first, last, skipped)
+	list := summarizeProcesses(first, last, skipped, q)
 	list.SampleWindowMS = window.Milliseconds()
 	return list, nil
 }
 
-func summarizeProcesses(first, last []processSample, skipped int) *ProcessList {
+func summarizeProcesses(first, last []processSample, skipped int, q Query) *ProcessList {
 	initial := make(map[int32]processSample, len(first))
 	for _, sample := range first {
 		initial[sample.pid] = sample
@@ -117,23 +117,33 @@ func summarizeProcesses(first, last []processSample, skipped int) *ProcessList {
 	for _, sample := range last {
 		items = append(items, processRow(sample, initial[sample.pid]))
 	}
+	order, limit := q.ProcessOrder(), q.MaxProcesses()
 	slices.SortFunc(items, func(a, b Process) int {
-		if a.CPUPercent == nil && b.CPUPercent != nil {
-			return 1
+		var byMetric int
+		if order == "memory" {
+			byMetric = descendingMetric(a.ResidentBytes, b.ResidentBytes)
+		} else {
+			byMetric = descendingMetric(a.CPUPercent, b.CPUPercent)
 		}
-		if b.CPUPercent == nil && a.CPUPercent != nil {
-			return -1
-		}
-		if a.CPUPercent != nil {
-			if order := cmp.Compare(*b.CPUPercent, *a.CPUPercent); order != 0 {
-				return order
-			}
-		}
-		return cmp.Compare(a.PID, b.PID)
+		return cmp.Or(byMetric, cmp.Compare(a.PID, b.PID))
 	})
 	return &ProcessList{
-		Total: len(items), Skipped: skipped, Truncated: len(items) > processLimit,
-		Items: items[:min(len(items), processLimit)],
+		SortedBy: order, Total: len(items), Skipped: skipped, Truncated: len(items) > limit,
+		Items: items[:min(len(items), limit)],
+	}
+}
+
+// A missing sample sorts after a measured zero.
+func descendingMetric[T cmp.Ordered](a, b *T) int {
+	switch {
+	case a == nil && b == nil:
+		return 0
+	case a == nil:
+		return 1
+	case b == nil:
+		return -1
+	default:
+		return cmp.Compare(*b, *a)
 	}
 }
 

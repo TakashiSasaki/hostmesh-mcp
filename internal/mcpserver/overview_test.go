@@ -102,6 +102,12 @@ func TestOverviewSelection(t *testing.T) {
 	b.hosts = connectedHosts(101)
 	_, err = o.run(t.Context(), overviewRequest{})
 	checkFailure(t, err, "INVALID_ARGUMENT")
+	b.hosts[100].Connection = "disconnected"
+	r, err = o.run(t.Context(), overviewRequest{ConnectedOnly: true, Sections: []string{"memory"}})
+	if err != nil || r.Summary.OK != 100 || r.Summary.Skipped != 1 || r.Summary.Total != 100 {
+		t.Fatalf("connected-only filter: %+v, %v", r.Summary, err)
+	}
+	b.hosts[100].Connection = "connected"
 	r, err = o.run(t.Context(), overviewRequest{Targets: []status.Target{{ID: "node-100"}}, Sections: []string{"memory"}})
 	if err != nil || r.Summary.OK != 1 {
 		t.Fatalf("narrowing a large directory: %+v %v", r, err)
@@ -153,6 +159,31 @@ func TestOverviewMixedResults(t *testing.T) {
 	raw, err := json.Marshal(r)
 	if err != nil || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "secret") {
 		t.Fatalf("overview should omit raw section errors: %s %v", raw, err)
+	}
+}
+
+func TestOverviewInvalidSamplesAreNotRanked(t *testing.T) {
+	h := connectedHosts(1)[0]
+	sections := []string{"system", "cpu", "memory", "filesystems"}
+	r := testOverviewResult(h.ID)
+	r.Sections.System.ServerVersion = ""
+	r.Sections.CPU.UsagePercent = 101
+	r.Sections.Memory.AvailableBytes = r.Sections.Memory.TotalBytes + 1
+	r.Sections.Filesystems = []status.Filesystem{
+		{Path: "/unknown"},
+		{TotalBytes: 100, AvailableBytes: 101},
+		{Path: strings.Repeat("x", 4097), TotalBytes: 100},
+	}
+	row := overviewRow(h, sections, r, nil)
+	if row.Status != "partial" || !slices.Equal(row.FailedSections, sections) || row.CPUPercent != nil || row.Memory != nil || row.LeastFreeFilesystem != nil {
+		t.Fatalf("invalid values counted as metrics: %+v", row)
+	}
+	for _, by := range sections[1:] {
+		top := overviewTop{By: by, Count: 1}
+		rows := top.rank([]overviewHost{row})
+		if len(rows) != 1 || rows[0].Rank != 0 {
+			t.Fatalf("%s: invalid value ranked or hidden: %+v", by, rows)
+		}
 	}
 }
 
@@ -247,8 +278,10 @@ func TestOverviewTimeoutAndCancellation(t *testing.T) {
 		if err != nil || r.Summary.OK != 1 || r.Hosts[1].ErrorCode != "DEADLINE_EXCEEDED" || r.Summary.ElapsedMS != 1000 {
 			t.Fatalf("partial timeout: %+v, %v", r, err)
 		}
-		_, err = o.run(t.Context(), overviewRequest{})
-		checkFailure(t, err, "BUSY")
+		r, err = o.run(t.Context(), overviewRequest{})
+		if err != nil || r.Summary.OK != 1 || r.Hosts[1].ErrorCode != "BUSY" || r.Summary.ElapsedMS != 0 {
+			t.Fatalf("one stuck collector blocked other hosts: %+v, %v", r, err)
+		}
 		close(release)
 		synctest.Wait()
 		r, err = o.run(t.Context(), overviewRequest{})
@@ -264,6 +297,43 @@ func TestOverviewTimeoutAndCancellation(t *testing.T) {
 		_, err = o.run(ctx, overviewRequest{})
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("expected client cancellation, got %v", err)
+		}
+	})
+}
+
+func TestOverviewConcurrentCalls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		b := &overviewBackend{hosts: connectedHosts(10)}
+		release := make(chan struct{})
+		b.get = func(ctx context.Context, q status.Query) (status.Result, error) {
+			<-release
+			return testOverviewResult(q.Target.ID), ctx.Err()
+		}
+		o := &overview{backend: b, timeout: time.Second}
+		done := make(chan overviewResult, 1)
+		go func() {
+			r, err := o.run(t.Context(), overviewRequest{})
+			if err != nil {
+				t.Error(err)
+			}
+			done <- r
+		}()
+		synctest.Wait()
+		_, err := o.run(t.Context(), overviewRequest{})
+		checkFailure(t, err, "BUSY")
+		r := <-done
+		if r.Summary.Failed != 10 {
+			t.Fatalf("all pending and queued calls should time out: %+v", r.Summary)
+		}
+		r, err = o.run(t.Context(), overviewRequest{})
+		if err != nil || r.Summary.Failed != 10 || r.Summary.ElapsedMS != 0 {
+			t.Fatalf("more calls launched with all slots full: %+v %v", r.Summary, err)
+		}
+		close(release)
+		synctest.Wait()
+		r, err = o.run(t.Context(), overviewRequest{})
+		if err != nil || r.Summary.OK != 10 {
+			t.Fatalf("waiting calls did not recover: %+v %v", r.Summary, err)
 		}
 	})
 }

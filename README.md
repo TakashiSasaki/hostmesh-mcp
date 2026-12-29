@@ -58,7 +58,7 @@ Linux ARM64 での常駐メモリの目安は、v0.0.35 の実測で mTLS ピア
 
 ## CLI で使い方を調べる
 
-`hostmesh-mcp --help` でコマンド一覧、`hostmesh-mcp help ca` で CA の操作一覧を表示する。初回登録を担当するエージェントは **`hostmesh-mcp help enrollment`** から始めると、バイナリ単体で CSR の確認、登録プロファイルの例、承認・見送り、証明書の返却までの手順を確認できる。[CA の運用手順](CA.md#ノードを登録する)
+`hostmesh-mcp --help` でコマンド一覧、`hostmesh-mcp help monitoring` で監視用 MCP の呼び出し例、`hostmesh-mcp help ca` で CA の操作一覧を表示する。初回登録を担当するエージェントは **`hostmesh-mcp help enrollment`** から始めると、バイナリ単体で CSR の確認、登録プロファイルの例、承認・見送り、証明書の返却までの手順を確認できる。[CA の運用手順](CA.md#ノードを登録する)
 
 ## ビルドと単体起動
 
@@ -270,12 +270,31 @@ CA 側には、既存のクライアント証明書を mTLS で認証し、失�
 | メモリの空き率が低い 3 台を素早く調べる | `{"sections":["memory"],"top":{"by":"memory","count":3}}` |
 | ディスクの空き率が最も低いホストとパス | `{"sections":["filesystems"],"top":{"by":"filesystems","count":1}}` |
 | 名前で選んだ 2 台の版と稼働時間 | `{"targets":[{"hostname":"build"},{"hostname":"nas"}],"sections":["system"]}` |
+| 接続できているホストの版だけを調べる | `{"connected_only":true,"sections":["system"]}` |
 
 まず `summary` で内訳を確認する。`ok` は指定項目の採取成功、`partial` は一部失敗、`unreachable` は到達不能、`failed` はタイムアウトなどの失敗を表す。採取成功だけでホストが正常とは判断できない。`hosts` の `observed_at` は各ホストの採取時刻で、全台同時とは限らない。失敗時は `error_code` や `failed_sections` を確認し、必要なら対象の `node_id` を使って `host_status` で詳細を調べる。
 
 `sections` の既定値は `system`、`cpu`、`memory`、`filesystems`。各ホストの `least_free_filesystem` は設定されたパスのうち空き率が最も低いもの。`top` は全対象を採取した後で表示を絞る。順位 `rank` の付いた行に加えて、順位外の一部失敗・到達不能・失敗も残し、省いた成功行の数を `summary.omitted` に示す。CPU 計測を省くには `sections` から `cpu` を外す。採取台数も減らすには `targets` を指定する。同名のピアは `hostname` と `ip` の組か `node_id` で指定できる。
 
+停止済みのノードが台帳に残り、既知のホストが 100 台を超える場合は、`connected_only: true` を指定できる。開始時に経路がないホストを除外してから 100 台の上限を適用する。`summary.skipped` は除外した台数で、`summary.total` に含めない。採取中に切断したホストの失敗は表示する。
+
 経路だけを知りたい場合は `host_list` を使う。接続中は `route.kind` が `local`、`direct`、`relay` のいずれかになり、中継時には `route.relay_node_id` が付く。mTLS では `record_valid_until` に、検証済みの台帳レコードに紐づく証明書チェーンの最も早い有効期限を示す。最新の更新結果や失効状態は別途確認する。
+
+### メモリの空きが少ないホストで上位プロセスを調べる
+
+1. `mesh_overview` に `{"sections":["memory"],"top":{"by":"memory","count":1}}` を渡す。`hosts` から `rank: 1` の行を探す。順位付きの行がなければ、測定できたホストがないので失敗理由を確認する。
+2. その行の `node_id` を次の例に入れ、`host_status` を呼ぶ。`sections.processes.items` に常駐メモリの大きい順で最大 5 件が返る。
+
+```json
+{
+  "target": {"node_id": "順位が1のホストのID"},
+  "sections": ["processes"],
+  "process_sort": "memory",
+  "process_limit": 5
+}
+```
+
+CPU 負荷を調べるときは、最初の `sections` と `top.by`、次の `process_sort` の `memory` を `cpu` に変更する。
 
 ## 状態照会
 
@@ -302,9 +321,13 @@ CA 側には、既存のクライアント証明書を mTLS で認証し、失�
 | --- | --- |
 | `swap` | Linux のスワップ有効状態と総量、使用量、空き容量（バイト）。 |
 | `network` | 対象ノードから見たインターフェース名、稼働フラグ、MTU、IPv4・IPv6 のプレフィックス付きアドレス。`peer.share_addresses: false` のノードはピア向け応答でアドレスを空にする。 |
-| `processes` | 対象から見えるプロセスの PID、名前、CPU 使用率、常駐メモリ。CPU 使用率が高い順に最大 100 件を表示し、採取件数、読み取れなかった件数、打ち切りの有無を添える。 |
+| `processes` | 対象から見えるプロセスの PID、名前、CPU 使用率、常駐メモリ。既定は CPU 使用率が高い順に最大 100 件。採取件数、読み取れなかった件数、打ち切りの有無を添える。 |
 | `storage` | マウント先、マウント元、ファイルシステムの種類、読み取り専用状態と、Linux から見えるディスク、パーティション、論理ボリューム。 |
 | `clock` | 照会先の現在時刻、タイムゾーンの略称、UTC からのオフセット（秒）。 |
+
+`sections` に `processes` を含めた場合は `process_sort`（`cpu` または `memory`）と `process_limit`（1〜100）を指定できる。採取元で全件を並べてから上位を返し、並び順を `sorted_by`、件数を絞ったかどうかを `truncated` に示す。メモリ順は `resident_bytes`（Windows はワーキングセット）を使う。取得できなかった値は末尾、同値は PID の昇順となる。
+
+メモリ順には照会の入口・中継・対象のすべてで 0.0.40 以降が必要。旧版の経路で順序を確認できない場合は `UNSUPPORTED_PROCESS_SORT` を返す。CPU 順なら入口だけを更新しても件数を絞れる。
 
 プロセスの CPU 使用率は約 1 秒間隔の 2 サンプルから計算し、1 コアを使い切ると 100% になる。計測中に起動したプロセスなど、差分を取れない場合は `cpu_percent` が `null` になる。同じ照会で `cpu` と `processes` を指定すると、計測区間が重なる。Docker では採取元コンテナから見えるプロセスとインターフェースが返る。
 

@@ -49,6 +49,9 @@ message StatusRequest {
   uint32 timeout_ms = 4;
   // Set by the single relay, using the identity of its incoming link.
   string origin_id = 5;
+  // Sort the entire visible set at the collector before limiting the reply.
+  string process_sort = 6;
+  optional uint32 process_limit = 7;
 }
 
 message StatusResponse {

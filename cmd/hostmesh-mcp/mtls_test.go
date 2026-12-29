@@ -312,8 +312,8 @@ func TestMTLSLinkExpiry(t *testing.T) {
 	for err == nil {
 		_, err = link.Recv()
 	}
-	if ctx.Err() != nil || time.Now().Before(deadline) {
-		t.Fatalf("wrong disconnect time: %v", err)
+	if ended := time.Now(); ctx.Err() != nil || ended.Before(deadline) {
+		t.Fatalf("wrong disconnect time: ended=%s expiry=%s offset=%s context=%v stream=%v", ended.UTC(), deadline, ended.Sub(deadline), ctx.Err(), err)
 	}
 }
 

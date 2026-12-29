@@ -13,7 +13,7 @@ func TestNativePartialAndTotalFailure(t *testing.T) {
 	collect := Native([]string{missing}, "test")
 	node := Node{OS: "linux"}
 
-	got, err := collect(t.Context(), node, []string{"system", "filesystems"})
+	got, err := collect(t.Context(), node, Query{Sections: []string{"system", "filesystems"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestNativePartialAndTotalFailure(t *testing.T) {
 		t.Fatalf("unexpected partial result: %+v", got)
 	}
 
-	_, err = collect(t.Context(), node, []string{"filesystems"})
+	_, err = collect(t.Context(), node, Query{Sections: []string{"filesystems"}})
 	var failure *Failure
 	if !errors.As(err, &failure) || failure.Code != "COLLECTION_FAILED" {
 		t.Fatalf("want COLLECTION_FAILED, got %v", err)

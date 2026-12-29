@@ -42,8 +42,44 @@ type Target struct {
 }
 
 type Query struct {
-	Target   *Target  `json:"target,omitempty" jsonschema:"Omit to query the MCP server node. Otherwise use node_id alone or hostname with an optional ip"`
-	Sections []string `json:"sections,omitempty" jsonschema:"Select one or more distinct sections: system, cpu, memory, filesystems, swap, network, processes, storage, clock. Omit for system, cpu, memory and filesystems"`
+	Target       *Target  `json:"target,omitempty" jsonschema:"Omit to query the MCP server node. Otherwise use node_id alone or hostname with an optional ip"`
+	Sections     []string `json:"sections,omitempty" jsonschema:"Select one or more distinct sections: system, cpu, memory, filesystems, swap, network, processes, storage, clock. Omit for system, cpu, memory and filesystems"`
+	ProcessSort  string   `json:"process_sort,omitempty" jsonschema:"With processes only: cpu (default) or memory (resident bytes), highest first. Memory order requires 0.0.40 or later on the target and any relay."`
+	ProcessLimit *uint32  `json:"process_limit,omitempty" jsonschema:"With processes only: maximum rows from 1 to 100 (default 100). Use 5 for a short list."`
+}
+
+// Validated returns a normalized query for a local collector or peer link.
+// Check the same options at ingress, at the relay and at the collecting peer.
+func (q Query) Validated() (Query, error) {
+	sections, err := ValidateSections(q.Sections)
+	if err != nil {
+		return Query{}, err
+	}
+	if (q.ProcessSort != "" || q.ProcessLimit != nil) && !slices.Contains(sections, "processes") {
+		return Query{}, Error("INVALID_ARGUMENT", "include processes in sections when using process_sort or process_limit")
+	}
+	if q.ProcessSort != "" && q.ProcessSort != "cpu" && q.ProcessSort != "memory" {
+		return Query{}, Error("INVALID_ARGUMENT", "process_sort must be cpu or memory")
+	}
+	if q.ProcessLimit != nil && (*q.ProcessLimit < 1 || *q.ProcessLimit > processLimit) {
+		return Query{}, Error("INVALID_ARGUMENT", "process_limit must be 1 to 100")
+	}
+	q.Sections = sections
+	return q, nil
+}
+
+func (q Query) ProcessOrder() string {
+	if q.ProcessSort == "" {
+		return "cpu"
+	}
+	return q.ProcessSort
+}
+
+func (q Query) MaxProcesses() int {
+	if q.ProcessLimit == nil {
+		return processLimit
+	}
+	return int(*q.ProcessLimit)
 }
 
 type Route struct {
@@ -145,6 +181,7 @@ type Process struct {
 }
 
 type ProcessList struct {
+	SortedBy       string    `json:"sorted_by" jsonschema:"cpu or memory, descending with unknown values last"`
 	SampleWindowMS int64     `json:"sample_window_ms"`
 	Total          int       `json:"total"`
 	Skipped        int       `json:"skipped"`
@@ -212,4 +249,4 @@ func ValidateSections(sections []string) ([]string, error) {
 	return sections, nil
 }
 
-type Collector func(context.Context, Node, []string) (Result, error)
+type Collector func(context.Context, Node, Query) (Result, error)

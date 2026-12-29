@@ -165,9 +165,8 @@ func (p *Peer) Get(ctx context.Context, q status.Query) (result status.Result, e
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	var target string
-	var sections []string
-	defer func() { p.audit("local", target, sections, result, err, time.Since(start)) }()
-	sections, err = status.ValidateSections(q.Sections)
+	defer func() { p.audit("local", target, q.Sections, result, err, time.Since(start)) }()
+	q, err = q.Validated()
 	if err != nil {
 		return status.Result{}, err
 	}
@@ -178,13 +177,13 @@ func (p *Peer) Get(ctx context.Context, q status.Query) (result status.Result, e
 	}
 	target = n.ID
 	if n.ID == self.ID {
-		return p.collectLocal(ctx, sections)
+		return p.collectLocal(ctx, q)
 	}
 	p.mu.RLock()
 	direct := p.links[n.ID]
 	p.mu.RUnlock()
 	if live(direct) {
-		r, err := direct.query(ctx, n.ID, sections, "")
+		r, err := direct.query(ctx, n.ID, q, "")
 		if err == nil {
 			r.Route = status.Route{Kind: "direct"}
 			return r, nil
@@ -199,7 +198,7 @@ func (p *Peer) Get(ctx context.Context, q status.Query) (result status.Result, e
 	if relay == nil {
 		return status.Result{}, status.Error("UNREACHABLE", "no live route to host")
 	}
-	r, err := relay.query(ctx, n.ID, sections, "")
+	r, err := relay.query(ctx, n.ID, q, "")
 	if err == nil {
 		r.Route = status.Route{Kind: "relay", RelayID: relay.remote}
 	}
@@ -214,14 +213,14 @@ func (p *Peer) audit(source, target string, sections []string, r status.Result, 
 	p.log.Info("status query", "source", source, "target", target, "sections", sections, "route", r.Route.Kind, "duration_ms", elapsed.Milliseconds(), "result", code)
 }
 
-func (p *Peer) collectLocal(ctx context.Context, sections []string) (status.Result, error) {
+func (p *Peer) collectLocal(ctx context.Context, q status.Query) (status.Result, error) {
 	select {
 	case p.jobs <- struct{}{}:
 		defer func() { <-p.jobs }()
 	default:
 		return status.Result{}, status.Error("BUSY", "status collection is saturated")
 	}
-	return p.collect(ctx, p.dir.Self(), sections)
+	return p.collect(ctx, p.dir.Self(), q)
 }
 
 func failure(err error) *status.Failure {

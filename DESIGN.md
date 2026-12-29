@@ -65,14 +65,16 @@ Linux の `supervise` はホストごとのローカルな監督プロセスと�
 | `server_config` | `{}` または `{"include_certificate":true}` | 接続中のサーバーが実際に使用する設定。mTLS ではローカルのリーフ証明書の要約と、明示時に PEM を返す。 |
 | `server_version` | `{}` | MCP の接続先サーバー名と、起動ログおよび `serverInfo.version` と同じ製品バージョン。 |
 | `host_list` | `{}` | 閲覧できるホストの ID、名前、OS、IP、接続状態、経路、最終確認時刻。照会元自身を `is_local` で示す。mTLS では検証済みレコードの期限 `record_valid_until` が付く。 |
-| `mesh_overview` | 省略可能な `targets`、`sections`、`top`。[入力例](README.md#メッシュの一括照会) | 既知のホストを一括照会した `hosts` と全対象の集計 `summary`。 |
+| `mesh_overview` | 省略可能な `targets`、`connected_only`、`sections`、`top`。[入力例](README.md#メッシュの一括照会) | 既知のホストを一括照会した `hosts` と全対象の集計 `summary`。 |
 | `host_status` | `target` を省略するとローカル。指定する場合は `{"node_id":"…"}` または `{"hostname":"build","ip":"192.0.2.32"}`。`sections` を省略すると許可された標準項目を採取する。 | 対象ホスト、採取時刻、照会経路、要求された項目の値、項目ごとの採取エラー。 |
 | `process_status` | ローカルの `pid`。 | 1 プロセスの名前、CPU 使用率、常駐メモリと `process_identity`。 |
 | `process_kill` | `process_status` またはローカルの `processes` 一覧から取得した `pid` と `process_identity`。任意の `signal` は `TERM`（既定）または `KILL`。 | OS が受け付けたシグナルと対象 PID。 |
 
 `server_config`、`server_version`、`host_list`、`mesh_overview`、`host_status`、`process_status` に `readOnlyHint: true` を設定する。`process_kill` は `readOnlyHint: false`、`destructiveHint: true` とする。成功時は出力スキーマに沿った `structuredContent` と互換用のテキストを返す。`HOST_NOT_FOUND`、`AMBIGUOUS_HOST`、`UNREACHABLE`、`DEADLINE_EXCEEDED` などの照会エラーは、対応するコードを含む `isError: true` のツール結果にする。`HOST_NOT_FOUND` は照会元の台帳で該当する対象を見つけられなかったこと、`UNREACHABLE` は対象への経路を利用できなかったことを示す。 [MCP のツール仕様](https://modelcontextprotocol.io/specification/2026-07-28/server/tools) [Go SDK のツール注釈](https://pkg.go.dev/github.com/modelcontextprotocol/go-sdk/mcp#ToolAnnotations)
 
-`mesh_overview` は入口の MCP サーバーが台帳を読み、すべての指定を検証した後、既存の単体照会を並列に行う。空配列・重複・曖昧な名前・100 台を超える要求は採取前に拒否する。各ピアには 1 台分の照会だけが届く。未接続のノードは照会せず、採取中の経路変更や部分失敗もホストごとに記録する。CPU は約 1 秒のサンプルなので 100 台を並列度 8 で採取すると最低約 13 秒かかる。各照会の上限は 5 秒、一括処理は 20 秒、HTTP 書き込みは 30 秒とする。期限後は未完の行に `DEADLINE_EXCEEDED` を返す。前回の採取が終了するまで、同じ入口での追加の一括照会は `BUSY` となる。
+`mesh_overview` は入口の MCP サーバーが台帳を読み、すべての指定を検証した後、既存の単体照会を並列に行う。`targets` は 1〜100 台で、重複・曖昧な名前は拒否する。省略時は既知の全台とし、`connected_only` で絞った後でも 100 台を超える場合は採取前に拒否する。各ピアには 1 台分の照会だけが届く。未接続のノードは照会せず、採取中の経路変更や部分失敗もホストごとに記録する。
+
+CPU は約 1 秒のサンプルなので 100 台を並列度 8 で採取すると最低約 13 秒かかる。各照会の期限は 5 秒、一括処理は 20 秒、HTTP 書き込みは 30 秒とする。一括照会の処理中に同じ入口に届いた追加の一括照会は `BUSY` となる。期限に達したら受信済みの結果を残し、未完の行に `DEADLINE_EXCEEDED` を返す。OS の呼び出しが中断できず採取が残った場合は、終了までそのノードの実行枠を確保する。次の一括照会ではそのノードに `BUSY` を返し、空き枠でほかのノードの照会を続ける。
 
 `process_kill` は Linux のローカル操作とする。監視用 STDIO では `-allow-process-kill`、ループバックの HTTP では `allow_process_kill` が有効な場合に登録する。プロセスの識別子にはノード ID、OS の起動 ID、PID 名前空間、PID、プロセスの開始時刻を使う。操作時は対象の pidfd を開き、識別子を照合したうえでその pidfd にシグナルを送る。識別子の不一致、送信権限の不足、PID 1 とサーバー自身への操作はエラーにする。ピア間の RPC は状態照会を扱う。 [Linux の pidfd](https://man7.org/linux/man-pages/man2/pidfd_open.2.html) [pidfd によるシグナル送信](https://man7.org/linux/man-pages/man2/pidfd_send_signal.2.html)
 
@@ -123,7 +125,9 @@ Linux の `system` は `/etc/os-release` の `ID`、`NAME`、`VERSION`、`VERSIO
 
 `host_status` で `sections` を明示した場合、`swap`、`network`、`processes`、`storage`、`clock` を選べる。対象ピア自身が採取し、直結または許可済み中継で返す。`network` はピア接続の接続先情報に加え、対象ノードのローカルインターフェースごとの状態とアドレスを取得する。`peer.share_addresses: false` は台帳のアドレス広告と、ピア向けのインターフェース応答の両方に適用する。
 
-`processes` は PID とプロセスの開始時刻を比較して CPU 時間の差分を取り、1 コアを 100% とする使用率で並べる。最大 100 件を返し、差分が取れないプロセスは CPU 使用率を `null` にする。名前、PID、常駐メモリと、取得できる場合はプロセスの識別子 `process_identity` を返す。 `cpu` も指定された照会では両方のサンプルを並行して採取する。
+`processes` は PID とプロセスの開始時刻を比較して CPU 時間の差分を取り、1 コアを 100% とする。差分が取れないプロセスは CPU 使用率を `null` にする。名前、PID、常駐メモリと、取得できる場合はプロセスの識別子 `process_identity` を返す。`cpu` も指定された照会では両方のサンプルを並行して採取する。
+
+`StatusRequest` の `process_sort` と `process_limit` は入口・中継・採取側で検証する。`processes` を含む場合だけ指定できる。採取側は全件を CPU 使用率（既定）か常駐メモリの降順に並べてから 1〜100 件（既定 100 件）に絞り、結果に `sorted_by` を付ける。旧版のピアや中継では指定が失われる場合がある。`sorted_by` がない応答は従来の CPU 順として扱い、必要なら受信側で件数を絞る。要求と順序が一致しない場合は `UNSUPPORTED_PROCESS_SORT` を返し、CPU 順の上位 100 件からメモリ順位を推測しない。
 
 `swap` は Linux のスワップ総量・使用量・空き容量をバイトで返す。Windows では各ページファイルの使用量と空きを合算し、個別の名前・容量・使用量を `page_files` に含める。
 

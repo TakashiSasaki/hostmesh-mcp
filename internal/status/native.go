@@ -20,7 +20,8 @@ type processCollection struct {
 }
 
 func Native(paths []string, version string) Collector {
-	return func(ctx context.Context, node Node, sections []string) (Result, error) {
+	return func(ctx context.Context, node Node, q Query) (Result, error) {
+		sections := q.Sections
 		result := Result{Node: node, Route: Route{Kind: "local"}, Errors: make(map[string]string)}
 		success := 0
 		includeClock := false
@@ -33,7 +34,7 @@ func Native(paths []string, version string) Collector {
 			// The host-wide and per-process samples should cover overlapping time intervals.
 			pairedProcs = make(chan processCollection, 1)
 			go func() {
-				list, err := collectProcesses(ctx, node.ID)
+				list, err := collectProcesses(ctx, node.ID, q)
 				pairedProcs <- processCollection{list: list, err: err}
 			}()
 			pairedCPU, pairedCPUErr = collectCPU(ctx)
@@ -69,7 +70,7 @@ func Native(paths []string, version string) Collector {
 					sampled := <-pairedProcs
 					result.Sections.Processes, err = sampled.list, sampled.err
 				} else {
-					result.Sections.Processes, err = collectProcesses(ctx, node.ID)
+					result.Sections.Processes, err = collectProcesses(ctx, node.ID, q)
 				}
 			case "storage":
 				result.Sections.Storage, err = collectStorage(ctx, result.Errors)

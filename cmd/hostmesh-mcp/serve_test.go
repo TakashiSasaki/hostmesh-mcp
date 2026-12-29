@@ -242,6 +242,15 @@ func testServeRelay(t *testing.T, mk func() peerConfig) {
 			t.Fatalf("overview lost a route or metric: %+v", h)
 		}
 	}
+	var ranked status.Result
+	err = toolResult(ctx, session, "host_status", map[string]any{
+		"target": map[string]string{"node_id": b.id}, "sections": []string{"processes"},
+		"process_sort": "memory", "process_limit": 3,
+	}, &ranked)
+	if err != nil || ranked.Route != routes[b.id] || ranked.Node.ID != b.id {
+		t.Fatalf("memory ranking over relay: %+v %v", ranked, err)
+	}
+	checkRankedProcesses(t, ranked.Sections.Processes, "memory", 3)
 	for _, failureCase := range []struct{ nodeID, path string }{{"", missingA}, {b.id, missingB}} {
 		args := map[string]any{"sections": []string{"filesystems"}}
 		if failureCase.nodeID != "" {

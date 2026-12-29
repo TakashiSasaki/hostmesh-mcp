@@ -108,7 +108,7 @@ func TestRelayCancellationAndAuthorization(t *testing.T) {
 	var slow atomic.Bool
 	slow.Store(true)
 	cfg := Config{Seeds: []string{l.Addr().String()}, TrustedRelays: []string{cID}}
-	b := Start(t.Context(), cfg, nil, bDir, func(ctx context.Context, n status.Node, s []string) (status.Result, error) {
+	b := Start(t.Context(), cfg, nil, bDir, func(ctx context.Context, n status.Node, s status.Query) (status.Result, error) {
 		if slow.CompareAndSwap(true, false) {
 			close(in)
 			<-ctx.Done()
@@ -156,7 +156,7 @@ func TestRelayCancellationAndAuthorization(t *testing.T) {
 	c.mu.RUnlock()
 	withDeadline, stop := context.WithTimeout(t.Context(), time.Second)
 	defer stop()
-	_, err := lFromC.query(withDeadline, aID, []string{"memory"}, aID)
+	_, err := lFromC.query(withDeadline, aID, status.Query{Sections: []string{"memory"}}, aID)
 	expectCode(t, err, "FORBIDDEN") // B must not forward a forwarded request.
 	_, err = b.serveRequest(withDeadline, aID, forwardedRequest(bID, cID))
 	expectCode(t, err, "FORBIDDEN")
@@ -165,7 +165,7 @@ func TestRelayCancellationAndAuthorization(t *testing.T) {
 func TestDeadline(t *testing.T) {
 	l := testListener(t)
 	aDir, bDir := testDirectory(t, "a", nil, false), testDirectory(t, "b", nil, false)
-	b := Start(t.Context(), Config{}, l, bDir, func(ctx context.Context, _ status.Node, _ []string) (status.Result, error) {
+	b := Start(t.Context(), Config{}, l, bDir, func(ctx context.Context, _ status.Node, _ status.Query) (status.Result, error) {
 		<-ctx.Done()
 		return status.Result{}, ctx.Err()
 	}, nil, quietLogger)
@@ -184,11 +184,40 @@ func forwardedRequest(target, origin string) *wire.StatusRequest {
 	return &wire.StatusRequest{TargetId: target, OriginId: origin, Sections: []string{"memory"}}
 }
 
+func TestLegacyProcessOrder(t *testing.T) {
+	// Simulate a legacy collector or relay that ignored the new options
+	// and returned the old CPU-only result without sorted_by.
+	l := testListener(t)
+	aDir, bDir := testDirectory(t, "a", nil, false), testDirectory(t, "b", nil, false)
+	b := Start(t.Context(), Config{}, l, bDir, func(ctx context.Context, n status.Node, q status.Query) (status.Result, error) {
+		r, err := fixture(42)(ctx, n, q)
+		r.Sections.Processes = &status.ProcessList{Total: 2, Items: []status.Process{{PID: 2}, {PID: 1}}}
+		return r, err
+	}, nil, quietLogger)
+	t.Cleanup(b.Close)
+	a := startTest(t, Config{Seeds: []string{l.Addr().String()}}, nil, aDir, 100, nil)
+	waitFor(t, 5*time.Second, "live link", func() bool { return hasSharedLink(a, b) })
+	limit := uint32(1)
+	q := status.Query{Target: &status.Target{ID: bDir.Self().ID}, Sections: []string{"processes"}, ProcessLimit: &limit}
+	r, err := a.Get(t.Context(), q)
+	list := r.Sections.Processes
+	if err != nil || list == nil || len(list.Items) != 1 || list.Items[0].PID != 2 || !list.Truncated || list.Total != 2 || list.SortedBy != "cpu" {
+		t.Fatalf("could not limit older result: %+v %v", list, err)
+	}
+	q.ProcessSort = "memory"
+	_, err = a.Get(t.Context(), q)
+	expectCode(t, err, "UNSUPPORTED_PROCESS_SORT")
+	bad := uint32(101)
+	req := &wire.StatusRequest{TargetId: bDir.Self().ID, Sections: q.Sections, ProcessLimit: &bad}
+	_, err = b.serveRequest(t.Context(), aDir.Self().ID, req)
+	expectCode(t, err, "INVALID_ARGUMENT")
+}
+
 func TestLinkLostDuringLookup(t *testing.T) {
 	l := testListener(t)
 	aDir, bDir := testDirectory(t, "a", nil, false), testDirectory(t, "b", nil, false)
 	started := make(chan struct{})
-	b := Start(t.Context(), Config{}, l, bDir, func(ctx context.Context, _ status.Node, _ []string) (status.Result, error) {
+	b := Start(t.Context(), Config{}, l, bDir, func(ctx context.Context, _ status.Node, _ status.Query) (status.Result, error) {
 		close(started)
 		<-ctx.Done()
 		return status.Result{}, ctx.Err()
@@ -239,8 +268,8 @@ func TestBusyForSaturatedCollector(t *testing.T) {
 func TestPeerHidesInterfaceAddresses(t *testing.T) {
 	dir := testDirectory(t, "hidden", nil, false)
 	local := []status.Interface{{Name: "lan0", Up: true, Addresses: []string{"192.0.2.32/24"}}}
-	collect := func(ctx context.Context, node status.Node, sections []string) (status.Result, error) {
-		result, err := fixture(100)(ctx, node, sections)
+	collect := func(ctx context.Context, node status.Node, q status.Query) (status.Result, error) {
+		result, err := fixture(100)(ctx, node, q)
 		result.Sections.Network = local
 		return result, err
 	}

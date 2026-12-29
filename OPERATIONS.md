@@ -70,6 +70,12 @@ mcp_post '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mesh_o
 
 一括照会は同時に 8 台まで、全体で最長 20 秒です。別の一括照会の処理中には `BUSY` を返します。応答時間を短くするには、[対象ホストや採取項目を絞ります](README.md#メッシュの一括照会)。
 
+CPU 使用率が最も高かったホストの上位 5 プロセスを調べるには、次の例で「対象のID」を `hosts` 内の `rank: 1` の行にある `node_id` に置き換えます。順位の付いた行がなければ、先に `summary` と各行のエラーを確認してください。
+
+```sh
+mcp_post '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"host_status","arguments":{"target":{"node_id":"対象のID"},"sections":["processes"],"process_sort":"cpu","process_limit":5}}}'
+```
+
 ## CA の新設・登録・失効
 
 同じホストで mTLS ピアを試運転する場合、待受側 A の登録プロファイルに `"ip_addresses":["127.0.0.1"]` を入れます。上の `:0` の設定例の `peer` に A の `ca_file`、`cert_file`、`key_file` を追加し、固定の `advertise` は省いて起動します。参加側 B の証明書に記載するシードは、A の起動ログの `peer listening on` に表示された実際の `127.0.0.1:ポート番号` です。運用時に証明書へシードを記録する場合は、再起動後も B から到達できる固定のピア用アドレスを使います。[両方向から mTLS 接続を確認する手順](README.md#ピア間の-mtls)

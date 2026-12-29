@@ -19,8 +19,26 @@ var helpTopics = map[string]string{
   version            Print the executable version
 
 Run hostmesh-mcp help <command> for syntax.
+For monitoring tools and example inputs run hostmesh-mcp help monitoring.
 For administration workflows run hostmesh-mcp help administration.
 For first-time certificate enrollment, run hostmesh-mcp help enrollment.`,
+	"monitoring": `Read host metrics with an MCP client
+Use hostmesh-mcp stdio for this host only. For a mesh, use the /mcp URL
+printed by hostmesh-mcp serve -config peer.json. Both are read-only by default.
+These are MCP tool names and JSON arguments. Administration uses a separate
+server (hostmesh-mcp mcp).
+
+1. host_list {} shows known hosts, routes and verified mTLS record expiry.
+2. mesh_overview {"sections":["memory"],"top":{"by":"memory","count":1}}
+   ranks the host with the lowest available memory percentage first. Check
+   summary and the row with rank 1. Unranked rows report problems. If no
+   row has a rank, no host reported that metric.
+3. Copy its node_id into the following host_status input for the top five
+   processes by resident memory. Omit target to inspect this host.
+   {"target":{"node_id":"ID"},"sections":["processes"],"process_sort":"memory","process_limit":5}
+   If UNSUPPORTED_PROCESS_SORT is returned, upgrade the target and any relay
+   to 0.0.40 or later. For a CPU investigation replace memory with cpu in
+   both calls. Allow up to 20 seconds for a 100-host CPU comparison.`,
 	"enrollment": `First enrollment (local CLI operations; ca serve does not need to be running)
    For a newly created CA, ca.json below means <bootstrap-directory>/online/ca.json.
 1. Joining peer: hostmesh-mcp peer csr -dir mesh-peer

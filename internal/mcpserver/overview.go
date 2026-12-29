@@ -23,9 +23,10 @@ const (
 )
 
 type overviewRequest struct {
-	Targets  []status.Target `json:"targets,omitempty" jsonschema:"Omit for all known hosts including local. Otherwise select 1 to 100 distinct hosts by hostname with optional ip or by node_id alone."`
-	Sections []string        `json:"sections,omitempty" jsonschema:"Optional subset of system, cpu, memory and filesystems. Omit for all four. Exclude cpu for a quick check without the one-second sample."`
-	Top      *overviewTop    `json:"top,omitempty" jsonschema:"Rank all selected hosts, return the top rows, and also keep any partial, unreachable or failed rows. Only limits output, not collection."`
+	ConnectedOnly bool            `json:"connected_only,omitempty" jsonschema:"Select only hosts with a route at the start. Count excluded hosts in summary.skipped. Later errors still appear."`
+	Targets       []status.Target `json:"targets,omitempty" jsonschema:"Omit for all known hosts including local. Otherwise select 1 to 100 distinct hosts by hostname with optional ip or by node_id alone."`
+	Sections      []string        `json:"sections,omitempty" jsonschema:"Optional subset of system, cpu, memory and filesystems. Omit for all four. Exclude cpu for a quick check without the one-second sample."`
+	Top           *overviewTop    `json:"top,omitempty" jsonschema:"Rank all selected hosts, return the top rows, and also keep any partial, unreachable or failed rows. Only limits output, not collection."`
 }
 
 type overviewTop struct {
@@ -39,6 +40,7 @@ type overviewResult struct {
 }
 
 type overviewSummary struct {
+	Skipped     int   `json:"skipped" jsonschema:"Excluded by connected_only before collection. Not part of total."`
 	Total       int   `json:"total"`
 	OK          int   `json:"ok"`
 	Partial     int   `json:"partial"`
@@ -78,6 +80,7 @@ type overview struct {
 	backend Backend
 	timeout time.Duration
 	running sync.Mutex
+	active  map[string]<-chan struct{} // Owned by the current caller under running.
 }
 
 func addMeshOverview(server *mcp.Server, backend Backend) {
@@ -88,7 +91,7 @@ func addMeshOverview(server *mcp.Server, backend Backend) {
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, req overviewRequest) (*mcp.CallToolResult, overviewResult, error) {
 		result, err := o.run(ctx, req)
-		return nil, result, err
+		return nil, result, statusError(err)
 	})
 }
 
@@ -96,9 +99,6 @@ func addMeshOverview(server *mcp.Server, backend Backend) {
 // re-resolve a hostname between samples.
 func overviewHosts(hosts []status.Host, targets []status.Target) ([]status.Host, error) {
 	if targets == nil {
-		if len(hosts) > overviewMaxHosts {
-			return nil, status.Error("INVALID_ARGUMENT", "more than 100 known hosts; use host_list and select up to 100 targets")
-		}
 		return hosts, nil
 	}
 	if len(targets) == 0 || len(targets) > overviewMaxHosts {
@@ -146,64 +146,24 @@ func (o *overview) run(ctx context.Context, req overviewRequest) (overviewResult
 	if err != nil {
 		return overviewResult{}, err
 	}
+	selected := len(hosts)
+	if req.ConnectedOnly {
+		hosts = slices.DeleteFunc(slices.Clone(hosts), func(h status.Host) bool { return h.Connection != "connected" })
+	}
+	if len(hosts) > overviewMaxHosts {
+		return overviewResult{}, status.Error("INVALID_ARGUMENT", "more than 100 hosts; use connected_only or select up to 100 targets from host_list")
+	}
 	if !o.running.TryLock() {
 		return overviewResult{}, status.Error("BUSY", "another mesh_overview is running; retry later")
 	}
+	defer o.running.Unlock()
 	batch, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
-	rows := make([]overviewHost, len(hosts))
-	jobs := make(chan int, len(hosts))
-	for i, h := range hosts {
-		if h.Connection != "connected" {
-			rows[i] = failedHost(h, "UNREACHABLE")
-			continue
-		}
-		rows[i] = failedHost(h, "DEADLINE_EXCEEDED")
-		jobs <- i
-	}
-	close(jobs)
-
-	// Only the caller touches rows. If an OS call outlives the deadline,
-	// return completed samples on time but keep the worker limit in force.
-	type sample struct {
-		index int
-		host  overviewHost
-	}
-	results := make(chan sample, len(hosts))
-	var wg sync.WaitGroup
-	for range min(overviewConcurrency, len(jobs)) {
-		wg.Go(func() {
-			for i := range jobs {
-				if batch.Err() != nil {
-					return
-				}
-				h := hosts[i]
-				r, err := o.backend.Get(batch, status.Query{Target: &status.Target{ID: h.ID}, Sections: sections})
-				results <- sample{i, overviewRow(h, sections, r, err)}
-			}
-		})
-	}
-	go func() {
-		wg.Wait()
-		o.running.Unlock()
-		close(results)
-	}()
-read:
-	for {
-		select {
-		case s, ok := <-results:
-			if !ok {
-				break read
-			}
-			rows[s.index] = s.host
-		case <-batch.Done():
-			break read
-		}
-	}
+	rows := o.sample(batch, hosts, sections)
 	if err := ctx.Err(); err != nil {
 		return overviewResult{}, err
 	}
-	summary := overviewSummary{Total: len(rows), ElapsedMS: time.Since(start).Milliseconds()}
+	summary := overviewSummary{Total: len(rows), Skipped: selected - len(rows), ElapsedMS: time.Since(start).Milliseconds()}
 	for _, row := range rows {
 		switch row.Status {
 		case "ok":
@@ -221,6 +181,73 @@ read:
 		summary.Omitted = summary.Total - len(rows)
 	}
 	return overviewResult{Summary: summary, Hosts: rows}, nil
+}
+
+func (o *overview) sample(ctx context.Context, hosts []status.Host, sections []string) []overviewHost {
+	// A stalled OS call can outlive its batch. Reserve just its slot and
+	// node ID, so later batches can still sample the rest of the mesh.
+	if o.active == nil {
+		o.active = make(map[string]<-chan struct{})
+	}
+	for id, done := range o.active {
+		select {
+		case <-done:
+			delete(o.active, id)
+		default:
+		}
+	}
+	rows := make([]overviewHost, len(hosts))
+	var jobs []int
+	for i, h := range hosts {
+		switch {
+		case h.Connection != "connected":
+			rows[i] = failedHost(h, "UNREACHABLE")
+		case o.active[h.ID] != nil || len(o.active) == overviewConcurrency:
+			rows[i] = failedHost(h, "BUSY")
+		default:
+			rows[i] = failedHost(h, "DEADLINE_EXCEEDED")
+			jobs = append(jobs, i)
+		}
+	}
+	type result struct {
+		index int
+		host  overviewHost
+	}
+	completed := make(chan result, overviewConcurrency)
+	accept := func(r result) {
+		rows[r.index] = r.host
+		delete(o.active, r.host.ID)
+	}
+	pending := 0
+	for {
+		for len(jobs) > 0 && len(o.active) < overviewConcurrency && ctx.Err() == nil {
+			i := jobs[0]
+			jobs = jobs[1:]
+			h := hosts[i]
+			done := make(chan struct{})
+			o.active[h.ID] = done
+			pending++
+			go func() {
+				defer close(done)
+				r, err := o.backend.Get(ctx, status.Query{Target: &status.Target{ID: h.ID}, Sections: sections})
+				completed <- result{i, overviewRow(h, sections, r, err)}
+			}()
+		}
+		if pending == 0 {
+			return rows
+		}
+		select {
+		case r := <-completed:
+			accept(r)
+			pending--
+		case <-ctx.Done():
+			// Preserve all samples already in the queue at the cutoff.
+			for range len(completed) {
+				accept(<-completed)
+			}
+			return rows
+		}
+	}
 }
 
 func (top overviewTop) rank(rows []overviewHost) []overviewHost {
@@ -280,24 +307,32 @@ func overviewRow(h status.Host, sections []string, r status.Result, err error) o
 	if r.Node.ID != h.ID || r.ObservedAt.IsZero() {
 		return failedHost(h, "INVALID_RESPONSE")
 	}
-	row := overviewHost{ID: h.ID, Hostname: h.Hostname, OS: h.OS, Connection: h.Connection, Status: "ok", Route: &r.Route, ObservedAt: &r.ObservedAt}
+	// Copy just the displayed fields. A pointer into r would keep the entire
+	// peer response (including per-path diagnostics) alive for the batch.
+	route, observed := r.Route, r.ObservedAt
+	row := overviewHost{ID: h.ID, Hostname: h.Hostname, OS: h.OS, Connection: h.Connection, Status: "ok", Route: &route, ObservedAt: &observed}
 	s := r.Sections
 	for _, section := range sections {
 		missing := false
 		switch section {
 		case "system":
 			if s.System != nil {
-				row.ServerVersion = s.System.ServerVersion
-				row.UptimeSeconds = &s.System.UptimeSeconds
+				if s.System.ServerVersion != "" && len(s.System.ServerVersion) <= 128 {
+					row.ServerVersion = s.System.ServerVersion
+				} else {
+					missing = true
+				}
+				uptime := s.System.UptimeSeconds
+				row.UptimeSeconds = &uptime
 			}
-			missing = row.UptimeSeconds == nil
+			missing = missing || row.UptimeSeconds == nil
 		case "cpu":
-			if s.CPU != nil {
+			if s.CPU != nil && s.CPU.UsagePercent >= 0 && s.CPU.UsagePercent <= 100 {
 				row.CPUPercent = &s.CPU.UsagePercent
 			}
 			missing = row.CPUPercent == nil
 		case "memory":
-			if s.Memory != nil && s.Memory.TotalBytes > 0 {
+			if s.Memory != nil && s.Memory.TotalBytes > 0 && s.Memory.AvailableBytes <= s.Memory.TotalBytes {
 				row.Memory = space("", s.Memory.TotalBytes, s.Memory.AvailableBytes)
 			}
 			missing = row.Memory == nil
@@ -326,7 +361,7 @@ func leastFree(filesystems []status.Filesystem) *overviewSpace {
 	var result *overviewSpace
 	lowest := math.Inf(1)
 	for _, fs := range filesystems {
-		if fs.TotalBytes == 0 {
+		if fs.TotalBytes == 0 || fs.AvailableBytes > fs.TotalBytes || len(fs.Path) > 4096 {
 			continue
 		}
 		fraction := float64(fs.AvailableBytes) / float64(fs.TotalBytes)

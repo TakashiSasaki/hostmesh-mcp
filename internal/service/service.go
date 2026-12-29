@@ -23,7 +23,7 @@ func (s *Service) List() []status.Host {
 func (s *Service) Get(ctx context.Context, q status.Query) (status.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	sections, err := status.ValidateSections(q.Sections)
+	q, err := q.Validated()
 	if err != nil {
 		return status.Result{}, err
 	}
@@ -31,7 +31,7 @@ func (s *Service) Get(ctx context.Context, q status.Query) (status.Result, error
 	if err != nil {
 		return status.Result{}, err
 	}
-	return s.Collect(ctx, node, sections)
+	return s.Collect(ctx, node, q)
 }
 
 func Resolve(self status.Node, hosts []status.Host, target *status.Target) (status.Node, error) {

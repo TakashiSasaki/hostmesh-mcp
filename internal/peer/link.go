@@ -302,7 +302,7 @@ func (l *link) receive(frame *wire.Frame) bool {
 	}
 }
 
-func (l *link) query(ctx context.Context, target string, sections []string, origin string) (status.Result, error) {
+func (l *link) query(ctx context.Context, target string, q status.Query, origin string) (status.Result, error) {
 	id := uuid.NewString()
 	reply := make(chan *wire.StatusResponse, 1)
 	l.mu.Lock()
@@ -314,7 +314,10 @@ func (l *link) query(ctx context.Context, target string, sections []string, orig
 	l.mu.Unlock()
 	defer func() { l.mu.Lock(); delete(l.pending, id); l.mu.Unlock() }()
 	deadline, _ := ctx.Deadline()
-	f := &wire.Frame{Body: &wire.Frame_StatusRequest{StatusRequest: &wire.StatusRequest{Id: id, TargetId: target, Sections: sections, OriginId: origin}}}
+	f := &wire.Frame{Body: &wire.Frame_StatusRequest{StatusRequest: &wire.StatusRequest{
+		Id: id, TargetId: target, Sections: q.Sections, OriginId: origin,
+		ProcessSort: q.ProcessSort, ProcessLimit: q.ProcessLimit,
+	}}}
 	if !l.enqueue(outgoingFrame{frame: f, deadline: deadline}) {
 		return status.Result{}, status.Error("UNREACHABLE", "peer link closed")
 	}
@@ -328,6 +331,20 @@ func (l *link) query(ctx context.Context, target string, sections []string, orig
 		var r status.Result
 		if err := json.Unmarshal(resp.ResultJson, &r); err != nil || r.Node.ID != target || r.ObservedAt.IsZero() {
 			return status.Result{}, status.Error("UNREACHABLE", "invalid peer result")
+		}
+		if procs := r.Sections.Processes; procs != nil {
+			// Older collectors and relays silently drop new options. Their
+			// CPU top 100 is not a valid input for a memory ranking.
+			if procs.SortedBy == "" {
+				procs.SortedBy = "cpu"
+			}
+			if procs.SortedBy != q.ProcessOrder() {
+				return status.Result{}, status.Error("UNSUPPORTED_PROCESS_SORT", "process order not confirmed; for memory order upgrade the target and any relay to 0.0.40 or later")
+			}
+			if limit := q.MaxProcesses(); len(procs.Items) > limit {
+				procs.Items = procs.Items[:limit]
+				procs.Truncated = true
+			}
 		}
 		return r, nil
 	case <-ctx.Done():

@@ -38,7 +38,7 @@ func testDirectory(t *testing.T, name string, endpoints []string, relay bool) *s
 }
 
 func fixture(value uint64) status.Collector {
-	return func(_ context.Context, n status.Node, _ []string) (status.Result, error) {
+	return func(_ context.Context, n status.Node, _ status.Query) (status.Result, error) {
 		return status.Result{Node: n, ObservedAt: time.Now().UTC(), Route: status.Route{Kind: "local"},
 			Sections: status.Sections{Memory: &status.Memory{TotalBytes: value, AvailableBytes: value / 2}},
 			Errors:   map[string]string{}}, nil
