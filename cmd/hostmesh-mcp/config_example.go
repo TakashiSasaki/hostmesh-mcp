@@ -5,14 +5,26 @@ import (
 	"flag"
 	"fmt"
 	"io"
+
+	"github.com/TakashiSasaki/hostmesh-mcp/internal/status"
 )
+
+func serviceFlags(flags *flag.FlagSet) *[]string {
+	var services []string
+	flags.Func("service", "allow read-only monitoring for this local service name (repeatable, see help services)", func(name string) error {
+		services = append(services, name)
+		return status.ValidateServices(services)
+	})
+	return &services
+}
 
 func configExample(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("hostmesh-mcp config example", flag.ContinueOnError)
 	join := flags.Bool("join", false, "use peer.seeds to dial an existing peer")
 	mtls := flags.Bool("mtls", false, "include ca_file (trusted CA), cert_file (this node's certificate) and key_file (its private key)")
+	services := serviceFlags(flags)
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: hostmesh-mcp config example [-join] [-mtls]")
+		fmt.Fprintln(flags.Output(), "Usage: hostmesh-mcp config example [-join] [-mtls] [-service name]")
 		fmt.Fprintln(flags.Output(), "Print an editable JSON configuration. By default peer.listen binds a local address and peer.advertise publishes it. Replace loopback addresses when connecting different hosts.")
 		flags.PrintDefaults()
 	}
@@ -28,10 +40,10 @@ func configExample(args []string, out io.Writer) error {
 
 	encoder := json.NewEncoder(out)
 	encoder.SetIndent("", "  ")
-	return encoder.Encode(peerExample(*join, *mtls))
+	return encoder.Encode(peerExample(*join, *mtls, *services))
 }
 
-func peerExample(join, mtls bool) map[string]any {
+func peerExample(join, mtls bool, services []string) map[string]any {
 	const endpoint = "127.0.0.1:7443"
 	var peer peerConfig
 	if join {
@@ -45,5 +57,10 @@ func peerExample(join, mtls bool) map[string]any {
 		peer.CertFile = "/etc/hostmesh-mcp/node.pem"
 		peer.KeyFile = "/etc/hostmesh-mcp/node.key"
 	}
-	return map[string]any{"mcp_listen": "127.0.0.1:8787", "services": []string{}, "peer": peer}
+	cfg := map[string]any{"mcp_listen": "127.0.0.1:8787", "peer": peer}
+	// Older peers reject unknown fields even when the list is empty.
+	if len(services) > 0 {
+		cfg["services"] = services
+	}
+	return cfg
 }

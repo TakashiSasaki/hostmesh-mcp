@@ -41,7 +41,7 @@ curl -fsSL https://github.com/TakashiSasaki/hostmesh-mcp/releases/latest/downloa
 手動で導入する場合は、リリースページで `hostmesh-mcp-<版>-linux-amd64`（x86-64）または `hostmesh-mcp-<版>-linux-arm64`（ARM64）と `SHA256SUMS` を同じ空のディレクトリに保存します。`asset` をダウンロードしたファイル名に合わせてください。
 
 ```sh
-asset=hostmesh-mcp-0.0.42-linux-arm64
+asset=hostmesh-mcp-0.0.43-linux-arm64
 awk -v file="$asset" '$2 == file' SHA256SUMS | sha256sum -c - &&
   mkdir -p "$HOME/.local/bin" &&
   cp "$asset" "$HOME/.local/bin/hostmesh-mcp" &&
@@ -51,7 +51,7 @@ awk -v file="$asset" '$2 == file' SHA256SUMS | sha256sum -c - &&
 GitHub のリリース証明も検証する場合は、`gh release verify-asset` 対応の GitHub CLI で、ファイル名を変更する前に次のように実行します。タグとファイル名は取得した版に合わせます。
 
 ```sh
-gh release verify-asset v0.0.42 hostmesh-mcp-0.0.42-linux-arm64 -R TakashiSasaki/hostmesh-mcp
+gh release verify-asset v0.0.43 hostmesh-mcp-0.0.43-linux-arm64 -R TakashiSasaki/hostmesh-mcp
 ```
 
 導入後は[起動と MCP クライアントの設定](#起動と-mcp-クライアントの設定)へ進んでください。
@@ -109,7 +109,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOARM64=v8.0 go build -trimpath -o hostmes
 2. PowerShell で次を実行します。`$version` を取得した版に合わせてください。ZIP の SHA-256 が一致すると、実行ファイルをユーザーの `AppData\Local\Programs\hostmesh-mcp` に展開します。
 
    ```powershell
-   $version = '0.0.42'
+   $version = '0.0.43'
    $name = "hostmesh-mcp-$version-windows-amd64.zip"
    $zip = Join-Path "$HOME\Downloads" $name
    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash

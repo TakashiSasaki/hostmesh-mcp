@@ -6,6 +6,17 @@ import (
 	"testing"
 )
 
+func TestSystemdRequiresInstance(t *testing.T) {
+	for _, invalid := range []string{"foo@.service", "@.service", "@instance.service", ".service"} {
+		if ValidateServices([]string{"dbus.service", invalid}) == nil {
+			t.Errorf("accepted incomplete unit %q", invalid)
+		}
+	}
+	if err := ValidateServices([]string{"foo@instance.service", "dbus.service"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestSystemdStates(t *testing.T) {
 	input := `Result=exit-code
 NRestarts=23

@@ -82,6 +82,7 @@ MCP クライアントのコマンド設定では、実行ファイルへの絶�
 ./hostmesh-mcp config example -join               # 既存のピアに発信するノード
 ./hostmesh-mcp config example -mtls               # mTLS で待ち受けるピア
 ./hostmesh-mcp config example -join -mtls > b.json
+./hostmesh-mcp config example -service caddy.service   # Linux でサービスの状態も返す
 ```
 
 例のアドレスは `127.0.0.1:7443`。別ホスト間で使うときは、待ち受け側の `listen` に自分の閉域アドレス、`advertise` と参加側の `seeds` に参加側から到達できる待ち受け先を指定する。`-mtls` は CA 証明書・ノード証明書・秘密鍵のパスを追加する。各ノードのファイルに合わせて編集し、`./hostmesh-mcp serve -config b.json` で起動する。各項目の意味は `./hostmesh-mcp config example -help` でも確認できる。
@@ -341,13 +342,15 @@ CPU 負荷を調べるときは、最初の `sections` と `top.by`、次の `pr
 {"services":["caddy.service","systemd-journald.service"]}
 ```
 
-`hostmesh-mcp config check -config peer.json` で検査してからピアを再起動する。名前と状態は監視用 MCP クライアントと、このホストを照会できるピアに返る。未設定または `[]` の場合は OS のサービス管理機能に問い合わせず、`configured: false` と空の `items` が返る。
+新規設定は `hostmesh-mcp config example -service caddy.service -service systemd-journald.service` でも生成できる。`-join`、`-mtls` と併用できる。既定のひな型は旧版でも読めるように `services` を省略する。
+
+`hostmesh-mcp config check -config peer.json` で名前の形式を検査してからピアを再起動する。実在するかは照会時に判定する。名前と状態は監視用 MCP クライアントと、このホストを照会できるピアに返る。未設定または `[]` の場合は OS のサービス管理機能に問い合わせず、`configured: false` と空の `items` が返る。
 
 | 対象 OS | 名前の例 | 取得範囲 |
 | --- | --- | --- |
-| Linux | `caddy.service` | systemd のシステムユニット。状態に加え、取得できる場合は `sub_state`、直近の `result`、自動再起動回数 `restarts`。 |
+| Linux | `caddy.service` | systemd のシステムユニット。ユーザーユニットは対象外。テンプレートには `worker@1.service` のようにインスタンスを指定する。取得できる場合は `sub_state`、直近の `result`、自動再起動回数 `restarts` も返る。 |
 | Windows | `EventLog` | Windows のサービス名を指定する。停止時は取得できれば `last_exit_code` も返る。 |
-| macOS | `com.example.worker` | 実行プロセスの launchd ドメインで見えるラベル。取得できれば前回の終了状態も返る。 |
+| macOS | `com.example.worker` | 実行プロセスの launchd ドメインで見えるラベル。待機・停止時には `inactive` と、取得できれば前回の `last_exit_code` を返す。 |
 
 最大 16 件、各 1〜255 バイト。英数字と `_`、`.`、`@`、`:`、`-` が使え、Windows では名前の途中の空白も使える。重複、先頭の `-`、パス、ワイルドカードは不可。Linux では末尾の `.service` まで指定する。単体監視なら `hostmesh-mcp stdio -service caddy.service -service systemd-journald.service` のように起動する。実際の指定はローカルの `server_config.services` で確認できる。
 

@@ -63,6 +63,14 @@ func TestAdministration(t *testing.T) {
 	}
 	call := func(name string, in any) map[string]any { return adminCall(t, ctx, session, name, in, false) }
 	reject := func(name string, in any) { adminCall(t, ctx, session, name, in, true) }
+	if _, present := call("peer_config_example", map[string]any{})["config"].(map[string]any)["services"]; present {
+		t.Fatal("default example should be compatible with older peers")
+	}
+	example := call("peer_config_example", map[string]any{"join": true, "mtls": true, "services": []string{"one.service"}})["config"].(map[string]any)
+	if names := example["services"].([]any); len(names) != 1 || names[0] != "one.service" {
+		t.Fatalf("unexpected example: %v", example)
+	}
+	reject("peer_config_example", map[string]any{"services": []string{"*.service"}})
 	call("ca_bootstrap", map[string]any{"server_name": "ca.example.test"})
 	call("config_check", map[string]any{"kind": "ca"})
 	generated := call("peer_csr", map[string]any{"directory": filepath.Join(dir, "key")})

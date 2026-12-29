@@ -26,6 +26,9 @@ func TestConfigExample(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if bytes.Contains(output, []byte(`"services"`)) {
+				t.Fatalf("default templates must omit fields unsupported by older releases: %s", output)
+			}
 			path := filepath.Join(t.TempDir(), "peer.json")
 			if err := os.WriteFile(path, output, 0600); err != nil {
 				t.Fatal(err)
@@ -49,6 +52,21 @@ func TestConfigExample(t *testing.T) {
 	}
 }
 
+func TestServiceTemplate(t *testing.T) {
+	output, err := appCommand(t.Context(), "config", "example", "-join", "-service", "one.service", "-mtls", "-service", "two.service").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "peer.json")
+	if err := os.WriteFile(path, output, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := readConfig(path)
+	if err != nil || !slices.Equal(cfg.Services, []string{"one.service", "two.service"}) || cfg.Peer.Security != "mtls" || len(cfg.Peer.Seeds) != 1 {
+		t.Fatalf("wrong service template: %s, %v", output, err)
+	}
+}
+
 func TestConfigExampleGuidance(t *testing.T) {
 	for _, tc := range []struct {
 		args    []string
@@ -58,6 +76,8 @@ func TestConfigExampleGuidance(t *testing.T) {
 		{[]string{"serve"}, false, "hostmesh-mcp config example > peer.json"},
 		{[]string{"config", "example", "-help"}, true, "[-join] [-mtls]"},
 		{[]string{"config", "example", "-unknown"}, false, "unknown"},
+		{[]string{"config", "example", "-service", "*.service"}, false, "services[0]"},
+		{[]string{"config", "example", "-allow-process-kill"}, false, "allow-process-kill"},
 		{[]string{"config", "example", "extra"}, false, "unexpected argument"},
 	} {
 		cmd := appCommand(t.Context(), tc.args...)

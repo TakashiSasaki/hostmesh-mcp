@@ -9,7 +9,7 @@ import (
 )
 
 const serviceManager = "systemd"
-const serviceNameHint = "an exact systemd system unit name ending in .service"
+const serviceNameHint = "an exact systemd system unit name ending in .service, including the instance for templates such as worker@1.service"
 
 func readServiceStates(ctx context.Context, names []string) ([]ServiceState, error) {
 	args := append([]string{"--system", "--no-pager", "--no-ask-password", "show", "--property=Id,Names,LoadState,ActiveState,SubState,NRestarts,Result", "--"}, names...)

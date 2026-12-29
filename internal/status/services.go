@@ -54,8 +54,12 @@ func validServiceName(name string) bool {
 	if name == "" || len(name) > 255 || name[0] == '-' || strings.TrimSpace(name) != name || name == "." || name == ".." {
 		return false
 	}
-	if runtime.GOOS == "linux" && (len(name) <= len(".service") || !strings.HasSuffix(name, ".service")) {
-		return false
+	if runtime.GOOS == "linux" {
+		stem, ok := strings.CutSuffix(name, ".service")
+		unit, instance, template := strings.Cut(stem, "@")
+		if !ok || unit == "" || template && instance == "" {
+			return false
+		}
 	}
 	for _, r := range name {
 		switch {

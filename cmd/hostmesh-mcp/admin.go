@@ -11,6 +11,7 @@ import (
 
 	"github.com/TakashiSasaki/hostmesh-mcp/internal/authority"
 	"github.com/TakashiSasaki/hostmesh-mcp/internal/mcpserver"
+	"github.com/TakashiSasaki/hostmesh-mcp/internal/status"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -144,11 +145,15 @@ func checkAdminConfig(kind, path string) error {
 
 func (a *adminServer) addConfigurations(s *mcp.Server) {
 	type example struct {
-		Join bool `json:"join,omitempty" jsonschema:"Generate an outbound peer with initial seeds"`
-		MTLS bool `json:"mtls,omitempty" jsonschema:"Include CA certificate and key file settings"`
+		Services []string `json:"services,omitempty" jsonschema:"Optional names for read-only OS service monitoring on this host. Omit for templates compatible with older peers."`
+		Join     bool     `json:"join,omitempty" jsonschema:"Generate an outbound peer with initial seeds"`
+		MTLS     bool     `json:"mtls,omitempty" jsonschema:"Include CA certificate and key file settings"`
 	}
 	adminTool(s, "peer_config_example", "Generate editable peer settings. Top-level mcp_listen is the HTTP listener (127.0.0.1:0 requests an available port). peer.listen is the mesh listener. Set a unique state_dir for concurrent peers. Keep services empty unless authorized to share named OS service states with monitoring clients and peers. Install via config_save.", true, false, func(_ context.Context, in example) (adminResult, error) {
-		return adminResult{"config": peerExample(in.Join, in.MTLS)}, nil
+		if err := status.ValidateServices(in.Services); err != nil {
+			return nil, err
+		}
+		return adminResult{"config": peerExample(in.Join, in.MTLS, in.Services)}, nil
 	})
 	adminTool(s, "ca_config_example", "Generate editable EST authority settings.", true, false, func(context.Context, noArgs) (adminResult, error) {
 		return adminResult{"config": authority.ExampleConfig()}, nil
