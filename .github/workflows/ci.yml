@@ -55,13 +55,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: go.mod
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: hostmesh-mcp-*
           path: artifacts
       - name: Package the tested binaries
         run: |
-          set -eu
+          set -euo pipefail
           version=$(cat cmd/hostmesh-mcp/VERSION)
           [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
@@ -70,8 +73,18 @@ jobs:
             install -m755 "artifacts/hostmesh-mcp-linux-$arch/hostmesh-mcp" "dist/hostmesh-mcp-$version-linux-$arch"
           done
           test "$(dist/hostmesh-mcp-"$version"-linux-amd64 version)" = "$version"
-          touch -d "@$(git log -1 --format=%ct)" artifacts/hostmesh-mcp-windows-amd64/hostmesh-mcp.exe
-          (cd artifacts/hostmesh-mcp-windows-amd64 && TZ=UTC zip -Xq "../../dist/hostmesh-mcp-$version-windows-amd64.zip" hostmesh-mcp.exe)
+          cp LICENSE dist/
+          python3 scripts/release-notices.py > dist/THIRD_PARTY_NOTICES.txt
+          cp dist/LICENSE dist/THIRD_PARTY_NOTICES.txt artifacts/hostmesh-mcp-windows-amd64/
+          touch -d "@$(git log -1 --format=%ct)" artifacts/hostmesh-mcp-windows-amd64/*
+          (cd artifacts/hostmesh-mcp-windows-amd64 && TZ=UTC zip -Xq "../../dist/hostmesh-mcp-$version-windows-amd64.zip" hostmesh-mcp.exe LICENSE THIRD_PARTY_NOTICES.txt)
+          amd64=$(sha256sum "dist/hostmesh-mcp-$version-linux-amd64")
+          arm64=$(sha256sum "dist/hostmesh-mcp-$version-linux-arm64")
+          sed -e "s/@VERSION@/$version/g" \
+              -e "s/@AMD64_SHA256@/${amd64%% *}/g" \
+              -e "s/@ARM64_SHA256@/${arm64%% *}/g" scripts/install.sh.in > dist/install.sh
+          sh -n dist/install.sh
+          (cd dist && sha256sum hostmesh-mcp-* install.sh LICENSE THIRD_PARTY_NOTICES.txt > SHA256SUMS)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-assets
@@ -105,12 +118,18 @@ jobs:
           existing=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || true)
           if [[ "$existing" != false ]]; then
             if [[ "$existing" != true ]]; then
-              gh release create "$tag" --verify-tag --draft --title "$tag" --generate-notes
+              gh release create "$tag" --verify-tag --draft --title "hostmesh-mcp $tag" --generate-notes \
+                --notes "Linux x86-64 / ARM64 and Windows x64. [Installation and verification](https://github.com/$GH_REPO/blob/$tag/INSTALL.md) · [CLI](https://github.com/$GH_REPO/blob/$tag/OPERATIONS.md) · [Administration MCP](https://github.com/$GH_REPO/blob/$tag/ADMIN.md)"
             fi
             gh release upload "$tag" dist/* --clobber
             gh release edit "$tag" --draft=false --latest=false
           fi
-          for asset in dist/*; do
-            gh release verify-asset "$tag" "$asset"
+          # GitHub may still be generating the immutable release attestation.
+          attempts=0
+          until gh release verify "$tag"; do
+            attempts=$((attempts + 1))
+            if (( attempts >= 6 )); then exit 1; fi
+            sleep 10
           done
+          for asset in dist/*; do gh release verify-asset "$tag" "$asset"; done
           gh release edit "$tag" --latest

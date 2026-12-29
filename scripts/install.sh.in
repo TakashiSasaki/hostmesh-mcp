@@ -1,0 +1,51 @@
+#!/bin/sh
+# GitHub Actions fills in the version and hashes of the tested Linux binaries.
+set -eu
+
+install_hostmesh() {
+    version='@VERSION@'
+    case "$(uname -s)-$(uname -m)" in
+        Linux-x86_64|Linux-amd64)
+            arch=amd64
+            digest='@AMD64_SHA256@'
+            ;;
+        Linux-aarch64|Linux-arm64)
+            arch=arm64
+            digest='@ARM64_SHA256@'
+            ;;
+        *)
+            echo 'Supported platforms: Linux x86-64 and ARM64.' >&2
+            exit 1
+            ;;
+    esac
+
+    directory=${HOSTMESH_INSTALL_DIR:-"$HOME/.local/bin"}
+    case "$directory" in
+        /*) ;;
+        *) echo 'HOSTMESH_INSTALL_DIR must be an absolute path.' >&2; exit 1 ;;
+    esac
+    target="$directory/hostmesh-mcp"
+    if [ -L "$target" ] || { [ -e "$target" ] && [ ! -f "$target" ]; }; then
+        echo "Expected a regular file at $target" >&2
+        exit 1
+    fi
+    mkdir -p "$directory"
+    staging=$(mktemp -d "$directory/.hostmesh-install.XXXXXXXX")
+    trap 'rm -f "$staging/hostmesh-mcp"; rmdir "$staging"' EXIT
+    trap 'exit 1' HUP INT TERM
+    cd "$staging"
+
+    url="https://github.com/TakashiSasaki/hostmesh-mcp/releases/download/v$version"
+    curl --proto '=https' --proto-redir '=https' -fsSL --retry 2 \
+        -o hostmesh-mcp "$url/hostmesh-mcp-$version-linux-$arch"
+    printf '%s  hostmesh-mcp\n' "$digest" | sha256sum -c -
+    chmod 755 hostmesh-mcp
+    if [ "$(./hostmesh-mcp version)" != "$version" ]; then
+        echo "Expected hostmesh-mcp $version" >&2
+        exit 1
+    fi
+    mv hostmesh-mcp "$target"
+    printf 'Installed hostmesh-mcp %s at %s\n' "$version" "$target"
+}
+
+install_hostmesh

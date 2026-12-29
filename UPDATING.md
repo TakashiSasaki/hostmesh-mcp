@@ -101,7 +101,9 @@ git tag -a "$tag" -m "Release $tag"
 git push github "refs/tags/$tag"
 ```
 
-タグ名と `VERSION` が一致し、Linux・macOS・Windows のテストが通ると、Actions が Linux の amd64 / arm64 の実行ファイルと Windows x64 の ZIP をドラフトに添付して公開する。GitHub の immutable releases を有効にしておく。Actions は公開された各ファイルを `gh release verify-asset` で検証してから安定版を Latest に指定する。失敗時は Actions のログを確認する。公開後の内容を修正するときは、新しいパッチ番号でリリースする。
+タグ名と `VERSION` が一致し、Linux・macOS・Windows のテストが通ると、Actions が Linux の amd64 / arm64 の実行ファイル、Windows x64 の ZIP、`install.sh`、`SHA256SUMS`、ライセンスと依存ライブラリの表示をドラフトに添付して公開する。`install.sh` にはこの版の Linux バイナリの SHA-256 と版番号が入る。[初回導入と検証](INSTALL.md#linux-の配布版)
+
+GitHub の immutable releases を有効にしておく。Actions は公開された各ファイルを `gh release verify-asset` で検証してから安定版を Latest に指定する。失敗時は Actions のログを確認する。公開後の内容を修正するときは、新しいパッチ番号でリリースする。
 
 ピアはトークンなしで公式リポジトリの Latest を取得し、固定のリポジトリ ID、リリース ID、タグ、資産名、SHA-256 を GitHub の署名済み証明と照合する。署名者と署名時刻の検証には GitHub の TUF 信頼ルートと Sigstore を使う。ピアから GitHub API、リリース配布先、証明の配布先、`tuf-repo.github.com` に HTTPS で到達できることが必要。取得・検証に失敗した場合は稼働中の版を継続する。新方式の初回導入では、ピア本体と更新を実行する監督用または更新用コピーの双方を手動で入れ替える。
 

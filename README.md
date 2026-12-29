@@ -1,8 +1,35 @@
 # hostmesh-mcp
 
-Linux・macOS・Windows x64 対応。MCP からローカルまたは別ホストの OS、稼働時間、CPU、メモリ、ファイルシステム容量を取得する。ノードは台帳を交換し、到達できるペアを自動で直結する。共通の中継を許可すると、直結できないペアも照会できる。
+1 台の MCP サーバーに接続して、ローカルとメッシュ内の別ホストの OS、稼働時間、CPU、メモリ、プロセス、ディスクを監視できる。ピアは接続先の情報を交換し、到達できる相手と自動で直結する。共通の中継を許可すると、直結できない相手も照会できる。
 
-macOS 版は Apple Silicon と Intel に対応する。`stdio` と `serve` の両方でプロセス情報を読み取れる。`process_kill` は登録せず、`server_config.allow_process_kill` は常に `false` を返す。ディスク一覧には APFS コンテナとボリュームを含む。コンテナ内の空き容量は共有される。バイナリの自動更新と `supervise` は Linux 用。mTLS の証明書更新は両 OS で利用できる。
+## はじめに
+
+Linux（x86-64・ARM64）で次の 1 行を実行すると、最新の配布版を `~/.local/bin/hostmesh-mcp` にインストールする。Windows x64 はリリースの ZIP、macOS はソースから導入できる。[GitHub Releases](https://github.com/TakashiSasaki/hostmesh-mcp/releases/latest)・[OS 別の導入と検証](INSTALL.md)
+
+```sh
+curl -fsSL https://github.com/TakashiSasaki/hostmesh-mcp/releases/latest/download/install.sh | sh
+```
+
+まずは MCP クライアントにインストール先の絶対パスを登録し、引数に `stdio` を指定する。次は設定例。接続後に `host_status` を `{"sections":["system","memory"]}` で呼ぶと、このホストの OS とメモリが返る。
+
+```json
+{
+  "mcpServers": {
+    "hostmesh": {
+      "command": "/home/your-user/.local/bin/hostmesh-mcp",
+      "args": ["stdio"]
+    }
+  }
+}
+```
+
+複数ホストの監視には [`serve` でピアを起動](OPERATIONS.md#ピアを起動して監視する)し、監視用 HTTP の `/mcp` に接続する。証明書の発行やピア設定の編集には[管理用 STDIO MCP](ADMIN.md) を使う。
+
+## 対応環境
+
+Linux 版は x86-64 と ARM64 に対応し、自動更新と `supervise` を利用できる。ピア間の mTLS と証明書の自動更新は Linux・macOS・Windows で利用できる。
+
+macOS 版は Apple Silicon と Intel に対応する。`stdio` と `serve` の両方でプロセス情報を読み取れる。`process_kill` は登録せず、`server_config.allow_process_kill` は常に `false` を返す。ディスク一覧には APFS コンテナとボリュームを含む。コンテナ内の空き容量は共有される。
 
 Windows 版は Windows ホスト上で動く読み取り専用の `hostmesh-mcp.exe`。プロセスの CPU 使用率とワーキングセット、物理メモリ、実際のページファイル別使用量（`swap.page_files`）、システムドライブなどを取得する。
 
@@ -314,4 +341,8 @@ HOSTMESH_MCP_SCALE_TEST=1 go test -v ./internal/peer -run '^TestMesh100$' -count
 protoc -I . --go_out=paths=source_relative:. --go-grpc_out=paths=source_relative:. proto/*/peer/v1/peer.proto
 ```
 
-[設計](DESIGN.md) と [テスト設計](TESTING.md) に Linux の ARM64・x86_64 配布、curl による導入、後続の OS 対応と任意の mTLS の条件を記載している。
+[設計](DESIGN.md) と [テスト設計](TESTING.md) に対応 OS、ピア接続、mTLS、更新の検証手順を記載している。
+
+## ライセンス
+
+hostmesh-mcp は [MIT License](LICENSE) で配布する。依存ライブラリのライセンスと著作権表示は各リリースの `THIRD_PARTY_NOTICES.txt` に収録している。

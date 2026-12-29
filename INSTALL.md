@@ -1,11 +1,11 @@
 # インストール
 
-コマンド名は Linux・macOS では `hostmesh-mcp`、Windows では `hostmesh-mcp.exe` です。Windows x64 は CI でテスト済みの実行ファイルを取得できます。正式版を公開すると、GitHub Releases にも Linux 用バイナリと Windows 用 ZIP が掲載されます。[リリース一覧](https://github.com/TakashiSasaki/hostmesh-mcp/releases)
+コマンド名は Linux・macOS では `hostmesh-mcp`、Windows では `hostmesh-mcp.exe` です。[最新の配布版](https://github.com/TakashiSasaki/hostmesh-mcp/releases/latest)・[リリース一覧](https://github.com/TakashiSasaki/hostmesh-mcp/releases)
 
 | 使う環境 | 導入方法 |
 | --- | --- |
-| Linux（ARM64、x86-64） | 対象ホストでビルド。小型機向けには別のホストからもビルド可能 |
-| macOS（Apple Silicon、Intel） | Mac のターミナルでビルド。どちらの CPU でも同じ手順 |
+| Linux（ARM64、x86-64） | [配布版を 1 行で導入](#linux-の配布版) |
+| macOS（Apple Silicon、Intel） | [Mac のターミナルでビルド](#linux-と-macos) |
 | Windows x64 | [Windows ホストにネイティブ版を導入](#windows) |
 
 ## 既存環境からの更新
@@ -26,6 +26,32 @@
 
 mTLS メッシュは既存証明書のままピアを先に更新し、最後に発行局を更新してください。0.0.35 の発行局は新規登録・更新とも `urn:hostmesh-mcp:node:<UUID>` を発行します。0.0.34 以前のピアはこの識別子を認識できません。配備済みサービスや MCP クライアントで実行ファイルを指定している場合は、その起動パスも確認してください。
 
+## Linux の配布版
+
+`curl`、`sh`、`sha256sum`、`mktemp` が使える環境で、インストールするユーザーとして実行します。
+
+```sh
+curl -fsSL https://github.com/TakashiSasaki/hostmesh-mcp/releases/latest/download/install.sh | sh
+```
+
+インストーラーは CPU を判別し、同じリリースのバイナリを取得して SHA-256 と版を検査します。成功すると `~/.local/bin/hostmesh-mcp` に配置し、版と絶対パスを表示します。既存の通常ファイルは検査後に置き換えます。導入先を変えるには `sh` の前に `HOSTMESH_INSTALL_DIR=/絶対パス` を指定します。常駐ピアの切り替えには[更新ガイド](UPDATING.md)を使ってください。
+
+手動で導入する場合は、リリースページで `hostmesh-mcp-<版>-linux-amd64`（x86-64）または `hostmesh-mcp-<版>-linux-arm64`（ARM64）と `SHA256SUMS` を同じ空のディレクトリに保存します。`asset` をダウンロードしたファイル名に合わせてください。
+
+```sh
+asset=hostmesh-mcp-0.0.37-linux-arm64
+awk -v file="$asset" '$2 == file' SHA256SUMS | sha256sum --check - &&
+  install -Dm755 "$asset" "$HOME/.local/bin/hostmesh-mcp"
+```
+
+GitHub のリリース証明も検証する場合は、`gh release verify-asset` 対応の GitHub CLI で、ファイル名を変更する前に次のように実行します。タグとファイル名は取得した版に合わせます。
+
+```sh
+gh release verify-asset v0.0.37 hostmesh-mcp-0.0.37-linux-arm64 -R TakashiSasaki/hostmesh-mcp
+```
+
+導入後は[起動と MCP クライアントの設定](#起動と-mcp-クライアントの設定)へ進んでください。
+
 ## Linux と macOS
 
 Git と Go を用意します。この版が指定する Go ツールチェーンは 1.27.3 です。Go のインストーラーは、Linux では ARM64 または AMD64、macOS では Apple Silicon 用の ARM64 または Intel 用の AMD64 を選びます。[Go の導入手順](https://go.dev/doc/install)
@@ -40,9 +66,12 @@ CGO_ENABLED=0 go build -trimpath -o "$HOME/.local/bin/hostmesh-mcp" ./cmd/hostme
 "$HOME/.local/bin/hostmesh-mcp" version
 ```
 
-最後にビルドしたバージョンが表示されれば導入できています。MCP クライアントには次のコマンドが表示する絶対パスを登録し、引数に `stdio` を1つ指定します。接続後に `server_version` を呼び出し、同じ版が返ることを確認してください。
+### 起動と MCP クライアントの設定
+
+インストールした版と実行ファイルの絶対パスを確認します。MCP クライアントにはこの絶対パスを登録し、引数に `stdio` を1つ指定します。接続後に `server_version` を呼び出し、同じ版が返ることを確認してください。
 
 ```sh
+"$HOME/.local/bin/hostmesh-mcp" version
 printf '%s\n' "$HOME/.local/bin/hostmesh-mcp"
 ```
 
@@ -72,12 +101,19 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOARM64=v8.0 go build -trimpath -o hostmes
 
 ### テスト済みの exe を使う
 
-1. GitHub にサインインして [main の CI 一覧](https://github.com/TakashiSasaki/hostmesh-mcp/actions/workflows/ci.yml?query=branch%3Amain) を開き、Windows ジョブが成功した実行を選びます。実行概要の **Artifacts** から `hostmesh-mcp-windows-amd64` をダウンロードします。
-2. ZIP 内の `hostmesh-mcp.exe` を、自分のユーザーディレクトリの `AppData\Local\Programs\hostmesh-mcp` に配置します。PowerShell で次を実行すると、ダウンロード・フォルダーの既定のファイル名から展開し、インストールを確認できます。
+1. [最新リリース](https://github.com/TakashiSasaki/hostmesh-mcp/releases/latest) の **Assets** から `hostmesh-mcp-<版>-windows-amd64.zip` と `SHA256SUMS` をダウンロードします。
+2. PowerShell で次を実行します。`$version` を取得した版に合わせてください。ZIP の SHA-256 が一致すると、実行ファイルをユーザーの `AppData\Local\Programs\hostmesh-mcp` に展開します。
 
    ```powershell
+   $version = '0.0.37'
+   $name = "hostmesh-mcp-$version-windows-amd64.zip"
+   $zip = Join-Path "$HOME\Downloads" $name
+   $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip -ErrorAction Stop).Hash
+   if ((Get-Content "$HOME\Downloads\SHA256SUMS" -ErrorAction Stop) -notcontains "$hash  $name") {
+       throw 'SHA-256 mismatch'
+   }
    $installDir = Join-Path $env:LOCALAPPDATA 'Programs\hostmesh-mcp'
-   Expand-Archive -LiteralPath "$HOME\Downloads\hostmesh-mcp-windows-amd64.zip" -DestinationPath $installDir -Force
+   Expand-Archive -LiteralPath $zip -DestinationPath $installDir -Force -ErrorAction Stop
    $exe = Join-Path $installDir 'hostmesh-mcp.exe'
    & $exe version
    $exe
@@ -99,7 +135,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 GOARM64=v8.0 go build -trimpath -o hostmes
 
 ### PowerShell でソースからビルドする
 
-CI の成果物が保存期間を過ぎている場合も、Windows 用の Git と Go を導入し、次のコマンドで同じ場所にネイティブ版をインストールできます。[Go の導入手順](https://go.dev/doc/install)
+ソースからビルドする場合は、Windows 用の Git と Go を導入し、次のコマンドで同じ場所にネイティブ版をインストールできます。[Go の導入手順](https://go.dev/doc/install)
 
 ```powershell
 git clone https://github.com/TakashiSasaki/hostmesh-mcp.git
