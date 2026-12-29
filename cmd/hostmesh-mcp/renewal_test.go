@@ -165,24 +165,21 @@ func TestMeshCertificateRenewal(t *testing.T) {
 	good, a := applicant(allowedID)
 	goodKey := readFile(t, good.KeyFile)
 	deadline := time.Now().Add(18 * time.Second)
-	for {
-		block, _ := pem.Decode(readFile(t, good.CertFile))
-		cert, err := x509.ParseCertificate(block.Bytes)
-		if err == nil && time.Until(cert.NotAfter) > 40*time.Minute && refused.Load() > 0 {
-			break
-		}
+	for issued.Load() == 0 || refused.Load() == 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("renewal timeout: issued=%d refused=%d", issued.Load(), refused.Load())
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	checkRenewedService(t, a.mcp, allowedID, good.CertFile)
 	if !bytes.Equal(original, readFile(t, revoked.CertFile)) || !bytes.Equal(keyData, readFile(t, revoked.KeyFile)) || !bytes.Equal(goodKey, readFile(t, good.KeyFile)) {
 		t.Fatal("changed a revoked certificate or replaced a private key")
 	}
-	checkRenewedService(t, a.mcp, allowedID, readFile(t, good.CertFile))
 }
 
-func checkRenewedService(t *testing.T, endpoint, id string, cert []byte) {
+// A concurrent file open can conflict with MoveFileEx on Windows. Wait for
+// the peer to activate the new leaf, then compare it with the persisted one.
+func checkRenewedService(t *testing.T, endpoint, id, certPath string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 	defer cancel()
@@ -198,9 +195,19 @@ func checkRenewedService(t *testing.T, endpoint, id string, cert []byte) {
 			}
 			err = toolResult(ctx, s, "server_config", map[string]any{"include_certificate": true}, &config)
 			s.Close()
-			block, _ := pem.Decode(cert)
-			if err == nil && config.NodeID == id && block != nil && config.Certificate.PEM == string(pem.EncodeToMemory(block)) {
-				return
+			block, _ := pem.Decode([]byte(config.Certificate.PEM))
+			if err == nil && config.NodeID == id && block != nil {
+				leaf, err := x509.ParseCertificate(block.Bytes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if time.Until(leaf.NotAfter) > 40*time.Minute {
+					disk, _ := pem.Decode(readFile(t, certPath))
+					if disk == nil || disk.Type != "CERTIFICATE" || config.Certificate.PEM != string(pem.EncodeToMemory(disk)) {
+						t.Fatal("active renewed leaf differs from the certificate on disk")
+					}
+					return
+				}
 			}
 		}
 		time.Sleep(50 * time.Millisecond)

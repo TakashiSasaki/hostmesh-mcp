@@ -6,9 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
-	"crypto/x509"
 	"encoding/json"
-	"encoding/pem"
 	"fmt"
 	"io/fs"
 	"net"
@@ -283,13 +281,7 @@ func TestDockerNodeProbe(t *testing.T) {
 		}
 		t.Logf("%s %s", args[0], args[1])
 	case "renewed":
-		data := readFile(t, "/state/node.pem")
-		block, _ := pem.Decode(data)
-		leaf, err := x509.ParseCertificate(block.Bytes)
-		if err != nil || time.Until(leaf.NotAfter) < 40*time.Minute {
-			t.Fatal("short-lived original certificate still on disk")
-		}
-		checkRenewedService(t, "http://127.0.0.1:8787/mcp", args[1], data)
+		checkRenewedService(t, "http://127.0.0.1:8787/mcp", args[1], "/state/node.pem")
 	case "relay":
 		if len(args) != 5 {
 			t.Fatal("relay probe needs target ID, relay ID, target hostname and target address")
