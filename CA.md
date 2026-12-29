@@ -2,6 +2,8 @@
 
 管理者が指定した 1 台で、同じ `hostmesh-mcp` バイナリから通常の `serve` と発行用の `ca serve` を別プロセスで起動する。CA は既定で `127.0.0.1:9443` に待ち受け、通常ピアの設定・台帳・起動状態から独立して動く。発行用ホストのピア証明書が期限切れでも、管理者はローカル CLI で再登録できる。オーバーレイ内の発行局の一意性は管理者が保証する。
 
+リーダー選出は行わない。ピアが発見するのは有効な証明書を更新するための経路。実際にどのマシンが CA かを調べるには、`ca serve -config …` を起動しているサービス、または管理 MCP で `ca_start` を実行したホストを確認する。`admin_info.ca_config` は設定先を示し、`service_status` はそのセッションで起動したサービスの状態を示す。`host_list` に CA 専用ノードは現れない。[鍵と登録台帳の配置図](DESIGN.md#ca-の配置と信頼関係)・[証明書更新の経路](DESIGN.md#証明書の更新経路)
+
 ## 新しい CA を一括生成する
 
 初めてメッシュを作る場合は、管理者の信頼できる環境で次を実行する。親ディレクトリは自分が管理する場所を選び、`-dir` には新しく作成するディレクトリを指定する。`-server-name` には各ピアの `peer.renewal.url` で使う DNS 名または IP アドレスを指定する。URL 全体やポート番号は含めない。
@@ -65,7 +67,7 @@ hostmesh-mcp ca serve -config ca.json
 
 `ca config check` は証明書・鍵・既存台帳を検査する。`ca init` は新規の台帳を作る。中間 CA の鍵と台帳は CA アカウントだけが管理し、設定、鍵、台帳を一緒にバックアップする。特に失効後は最新の台帳を保管する。古い台帳を復元すると、その後に記録した失効も巻き戻る。
 
-出口ピアには `"renewal": {"gateway":"127.0.0.1:9443"}` を、更新元には `"renewal": {"url":"https://ca.example.internal/.well-known/est/simplereenroll"}` をそれぞれの `peer` 設定内に追加する。中継ピアの設定と経路の例は [メッシュ経由の自動更新](README.md#既存のピア接続による証明書の自動更新) を参照。
+出口ピアには `"renewal": {"gateway":"127.0.0.1:9443"}` を、更新元には `"renewal": {"url":"https://ca.example.internal:9443/.well-known/est/simplereenroll"}` をそれぞれの `peer` 設定内に追加する。中継ピアの設定と経路の例は [メッシュ経由の自動更新](README.md#既存のピア接続による証明書の自動更新) を参照。
 
 ## ノードを登録する
 
@@ -88,7 +90,7 @@ hostmesh-mcp peer csr -dir mesh-peer
 }
 ```
 
-`node_id` は正規表記の UUID v4。名前、IP、シードは任意。証明書の用途は既定で clientAuth と serverAuth。発信専用ノードには `"client_only": true` を指定できる。CA は CSR で鍵の所持を検証し、発行内容には管理者が登録したプロファイルを使う。
+`node_id` は正規表記の UUID v4。1 つのピアに複数の NIC がある場合も、1 件のプロファイルに接続に使う [LAN と VPN の IP](README.md#lan-と-vpn-を併用する) または DNS 名をまとめる。名前、IP、シードは任意。証明書の用途は既定で clientAuth と serverAuth。発信専用ノードには `"client_only": true` を指定できる。CA は CSR で鍵の所持を検証し、発行内容には管理者が登録したプロファイルを使う。
 
 CLI で同じ手順を確認するには `hostmesh-mcp help enrollment` を実行する。CA サービスが停止中でも初回登録できる。
 
@@ -112,6 +114,8 @@ CLI で同じ手順を確認するには `hostmesh-mcp help enrollment` を実�
 コマンドの成功後、ノードに `node-issued.pem` と `root.pem` を渡す。前者を `peer.cert_file`、後者を `peer.ca_file`、参加ピアに保管した `mesh-peer/node.key` を `peer.key_file` に設定する。その後の EST 更新は mTLS 接続のノード ID、登録済みの公開鍵、CSR の署名と公開鍵を毎回確認する。
 
 ## 失効と再登録
+
+発行を止めるには CA の登録鍵を失効させる。更新の中継では出口ピアから元の依頼者が見えない場合があるため、出口の `deny_nodes` だけでは全経路の再発行を止められない。[更新経路と拒否設定の範囲](DESIGN.md#経路の発見と障害)
 
 漏洩した鍵を、その鍵で発行した任意の世代の証明書から特定できる。CA の稼働中に実行でき、同じ鍵のすべての世代で以後の再発行が拒否される。
 

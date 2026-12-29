@@ -50,6 +50,13 @@ func LocalNode(endpoints []string, relay bool) (status.Node, error) {
 	if err != nil {
 		return status.Node{}, err
 	}
+	endpoints = slices.Clone(endpoints)
+	sort.Strings(endpoints)
+	endpoints = slices.Compact(endpoints)
+	return status.Node{Hostname: hostname, OS: runtime.GOOS, Addresses: directoryAddresses(addrs, endpoints), Endpoints: endpoints, Relay: relay}, nil
+}
+
+func directoryAddresses(addrs []net.Addr, endpoints []string) []string {
 	ips := make([]string, 0, len(addrs))
 	for _, addr := range addrs {
 		p, err := netip.ParsePrefix(addr.String())
@@ -58,9 +65,23 @@ func LocalNode(endpoints []string, relay bool) (status.Node, error) {
 		}
 	}
 	sort.Strings(ips)
-	endpoints = slices.Clone(endpoints)
-	sort.Strings(endpoints)
-	return status.Node{Hostname: hostname, OS: runtime.GOOS, Addresses: slices.Compact(ips), Endpoints: slices.Compact(endpoints), Relay: relay}, nil
+	ips = slices.Compact(ips)
+	if len(ips) <= status.MaxNodeAddresses {
+		return ips
+	}
+	// A large number of virtual interfaces must not prevent a handshake.
+	// Prefer advertised literals already assigned locally, without resolving
+	// DNS names or adding public addresses belonging to a NAT gateway.
+	preferred := make(map[string]bool, len(endpoints))
+	for _, endpoint := range endpoints {
+		if ep, err := netip.ParseAddrPort(endpoint); err == nil {
+			preferred[ep.Addr().Unmap().String()] = true
+		}
+	}
+	sort.SliceStable(ips, func(i, j int) bool { return preferred[ips[i]] && !preferred[ips[j]] })
+	ips = slices.Clone(ips[:status.MaxNodeAddresses])
+	sort.Strings(ips) // Canonical order for signed node records.
+	return ips
 }
 
 func Open(dir string, local status.Node) (*Store, error) {

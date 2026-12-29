@@ -275,7 +275,7 @@ func nodeToWire(n status.Node) *wire.NodeRecord {
 
 func nodeFromWire(r *wire.NodeRecord) (status.Node, error) {
 	if r == nil || !validID(r.Id) || r.Revision == 0 || len(r.Hostname) == 0 || len(r.Hostname) > 255 ||
-		strings.ContainsAny(r.Hostname, "\x00\r\n") || len(r.Os) == 0 || len(r.Os) > 32 || len(r.Addresses) > 64 || len(r.Endpoints) > 16 {
+		strings.ContainsAny(r.Hostname, "\x00\r\n") || len(r.Os) == 0 || len(r.Os) > 32 || len(r.Addresses) > status.MaxNodeAddresses || len(r.Endpoints) > 16 {
 		return status.Node{}, fmt.Errorf("invalid node record")
 	}
 	ips := make([]string, 0, len(r.Addresses))

@@ -153,17 +153,25 @@ func TestMeshCertificateRenewal(t *testing.T) {
 	gateway := ca.issue(t, uuid.NewString(), time.Now().Add(time.Hour))
 	gateway.Seeds = []string{b.peer}
 	gateway.Renewal = &peer.RenewalConfig{Gateway: est.Listener.Addr().String()}
-	startServeProcess(t, config{Peer: gateway})
 	applicant := func(id string) (peerConfig, readyProcess) {
 		c := ca.issueWithExtensions(t, id, time.Now().Add(3*time.Minute), seedExtension(t, b.peer))
 		c.Renewal = &peer.RenewalConfig{URL: estURL}
-		return c, startServeProcess(t, config{MCPListen: "127.0.0.1:0", Peer: c})
+		return c, startServeProcess(t, config{MCPListen: "127.0.0.1:0", Peer: c, History: id == allowedID})
 	}
 	revoked, _ := applicant(revokedID)
 	original := readFile(t, revoked.CertFile)
 	keyData := readFile(t, revoked.KeyFile)
 	good, a := applicant(allowedID)
 	goodKey := readFile(t, good.KeyFile)
+	// Withhold the exit until the applicant has at least one stored sample.
+	firstSample := func() time.Time {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		s := historyClient(t, ctx, &mcp.StreamableClientTransport{Endpoint: a.mcp})
+		return readHistorySamples(t, ctx, s, "", 1).Sections.History.Samples[0].ObservedAt
+	}
+	before := firstSample()
+	startServeProcess(t, config{Peer: gateway})
 	deadline := time.Now().Add(18 * time.Second)
 	for issued.Load() == 0 || refused.Load() == 0 {
 		if time.Now().After(deadline) {
@@ -172,6 +180,9 @@ func TestMeshCertificateRenewal(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	checkRenewedService(t, a.mcp, allowedID, good.CertFile)
+	if !firstSample().Equal(before) {
+		t.Fatal("activating a renewed certificate cleared the running peer's history")
+	}
 	if !bytes.Equal(original, readFile(t, revoked.CertFile)) || !bytes.Equal(keyData, readFile(t, revoked.KeyFile)) || !bytes.Equal(goodKey, readFile(t, good.KeyFile)) {
 		t.Fatal("changed a revoked certificate or replaced a private key")
 	}

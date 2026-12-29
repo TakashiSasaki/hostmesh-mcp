@@ -66,6 +66,48 @@ func TestSeedIndependence(t *testing.T) {
 	}
 }
 
+func TestMultipleEndpointsOnePeer(t *testing.T) {
+	// The first advertised address is unreachable from this observer.
+	const lan, vpn = "10.0.0.60:7443", "100.100.0.60:7443"
+	listener := testListener(t)
+	target := testDirectory(t, "target", []string{lan, vpn}, false)
+	n := target.Self()
+	n.Addresses = []string{"10.0.0.60", "100.100.0.60"}
+	if _, err := target.UpdateSelf(n); err != nil {
+		t.Fatal(err)
+	}
+	server := startTest(t, Config{}, listener, target, 123, nil)
+	observer := testDirectory(t, "observer", nil, false)
+	if _, _, err := observer.Merge([]status.Node{target.Self()}); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var attempts []string
+	dial := func(ctx context.Context, address string) (net.Conn, error) {
+		mu.Lock()
+		attempts = append(attempts, address)
+		mu.Unlock()
+		if address != vpn {
+			return nil, errors.New("LAN unreachable")
+		}
+		return (&net.Dialer{}).DialContext(ctx, "tcp", listener.Addr().String())
+	}
+	client := startTest(t, Config{}, nil, observer, 456, dial)
+	waitFor(t, 10*time.Second, "second endpoint", func() bool { return hasSharedLink(server, client) })
+	mu.Lock()
+	tried := slices.Clone(attempts)
+	mu.Unlock()
+	if !slices.Contains(tried, lan) || !slices.Contains(tried, vpn) {
+		t.Fatalf("dialed %v", tried)
+	}
+	for _, ip := range n.Addresses {
+		got, err := client.Get(t.Context(), status.Query{Target: &status.Target{Hostname: n.Hostname, IP: ip}, Sections: []string{"memory"}})
+		if err != nil || got.Node.ID != n.ID || got.Route.Kind != "direct" || len(client.List()) != 2 {
+			t.Fatalf("lookup by %s = %+v, %v", ip, got, err)
+		}
+	}
+}
+
 func TestUpdateAfterPartition(t *testing.T) {
 	aListener := testListener(t)
 	aDir, bDir := testDirectory(t, "a", nil, false), testDirectory(t, "old", nil, false)

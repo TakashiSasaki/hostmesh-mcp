@@ -18,13 +18,18 @@ func serviceFlags(flags *flag.FlagSet) *[]string {
 	return &services
 }
 
+func historyFlag(flags *flag.FlagSet) *bool {
+	return flags.Bool("history", false, "sample and share this node's CPU and memory every 10 seconds for up to 5 minutes in RAM (see help history)")
+}
+
 func configExample(args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("hostmesh-mcp config example", flag.ContinueOnError)
 	join := flags.Bool("join", false, "use peer.seeds to dial an existing peer")
 	mtls := flags.Bool("mtls", false, "include ca_file (trusted CA), cert_file (this node's certificate) and key_file (its private key)")
 	services := serviceFlags(flags)
+	history := historyFlag(flags)
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: hostmesh-mcp config example [-join] [-mtls] [-service name]")
+		fmt.Fprintln(flags.Output(), "Usage: hostmesh-mcp config example [-join] [-mtls] [-service name] [-history]")
 		fmt.Fprintln(flags.Output(), "Print an editable JSON configuration. By default peer.listen binds a local address and peer.advertise publishes it. Replace loopback addresses when connecting different hosts.")
 		flags.PrintDefaults()
 	}
@@ -40,10 +45,10 @@ func configExample(args []string, out io.Writer) error {
 
 	encoder := json.NewEncoder(out)
 	encoder.SetIndent("", "  ")
-	return encoder.Encode(peerExample(*join, *mtls, *services))
+	return encoder.Encode(peerExample(*join, *mtls, *services, *history))
 }
 
-func peerExample(join, mtls bool, services []string) map[string]any {
+func peerExample(join, mtls bool, services []string, history bool) map[string]any {
 	const endpoint = "127.0.0.1:7443"
 	var peer peerConfig
 	if join {
@@ -58,9 +63,12 @@ func peerExample(join, mtls bool, services []string) map[string]any {
 		peer.KeyFile = "/etc/hostmesh-mcp/node.key"
 	}
 	cfg := map[string]any{"mcp_listen": "127.0.0.1:8787", "peer": peer}
-	// Older peers reject unknown fields even when the list is empty.
+	// Older peers reject unknown fields even when empty or false.
 	if len(services) > 0 {
 		cfg["services"] = services
+	}
+	if history {
+		cfg["history"] = true
 	}
 	return cfg
 }

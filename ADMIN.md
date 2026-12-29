@@ -106,6 +106,15 @@ hostmesh-mcp admin call config_read '{"kind":"peer"}' |
   hostmesh-mcp admin call config_save -
 ```
 
+## 短期履歴の設定
+
+依頼例は「nas で CPU とメモリの短期履歴だけを有効にし、現在の接続先と証明書の設定は残してください。再起動後に CPU とメモリが 1 行ずつ以上読めることを確認してください」。
+
+1. **採取対象のホスト** に接続した管理 MCP の `admin_info` で対象の `peer_config` を確認する。新規なら `peer_config_example({"history":true})` が使える。mTLS の参加ピアなら `join` と `mtls` も指定できる。
+2. 既存設定は `config_read({"kind":"peer"})` で読み、`config` 直下の `history` だけを `true` に変更する。`config_save` に `kind: "peer"`、変更後の `config` 全体と元の `sha256` を `expected_sha256` として渡す。競合したら再読込する。
+3. `config_check({"kind":"peer"})` で検査し、[起動・停止と更新](#起動停止と更新)の手順に従って管理するサービスを再起動する。`history` を無効にしたいときは同じ手順でこの項目を削除する。
+4. **監視用 MCP** で `host_status({"sections":["history"]})` を呼ぶ。他のピア経由なら `target` も指定する。`sections.history.enabled` が `true` でも、最初の CPU は約 10 秒後に得られる。`samples` で時刻と `missing` を確認して報告する。[結果の読み方](README.md#cpu-とメモリの短期履歴)
+
 ## 監視する OS サービスの指定
 
 新規のひな型は `peer_config_example({"services":["caddy.service"]})` で作れる。サービス監視が不要な場合は `services` を省略する。旧版のピアに渡すひな型にも省略したものを使う。

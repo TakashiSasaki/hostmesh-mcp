@@ -36,6 +36,7 @@ type link struct {
 	initiator        string
 	remote           string
 	supportsServices bool
+	supportsHistory  bool
 	tx               chan outgoingFrame
 	// Reachability is protected by owner.mu.
 	reachable   map[string]bool
@@ -125,6 +126,7 @@ func (p *Peer) runStream(s stream, id, expectedID, seed string, established func
 		return false
 	}
 	l.supportsServices = slices.Contains(h.Sections, "services")
+	l.supportsHistory = slices.Contains(h.Sections, "history")
 	n, err := nodeFromWire(h.Node)
 	if err != nil || n.ID == self.ID || p.denied(n.ID) || expectedID != "" && n.ID != expectedID {
 		return false
@@ -306,6 +308,9 @@ func (l *link) receive(frame *wire.Frame) bool {
 }
 
 func (l *link) query(ctx context.Context, target string, q status.Query, origin string) (status.Result, error) {
+	if !l.supportsHistory && slices.Contains(q.Sections, "history") {
+		return status.Result{}, status.Error("UNSUPPORTED_SECTION", "history requires 0.0.44 or later on the target and any relay; retry without history or upgrade the path")
+	}
 	if !l.supportsServices && slices.Contains(q.Sections, "services") {
 		return status.Result{}, status.Error("UNSUPPORTED_SECTION", "services requires 0.0.42 or later on the target and any relay; retry without services or upgrade the path")
 	}

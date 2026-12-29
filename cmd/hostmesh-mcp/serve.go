@@ -29,6 +29,7 @@ type config struct {
 	StateDir         string     `json:"state_dir"`
 	Filesystems      []string   `json:"filesystems"`
 	Services         []string   `json:"services,omitempty"`
+	History          bool       `json:"history,omitempty"`
 	Peer             peerConfig `json:"peer"`
 }
 
@@ -216,8 +217,12 @@ func serve(ctx context.Context, version string, c config, security *peer.PeerTLS
 }
 
 func serveReady(ctx context.Context, version string, c config, security *peer.PeerTLS, ready func(nodeID, mcpURL, peerListen string)) error {
+	// One collector per service lifetime, including certificate reloads.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	collect := status.Native(ctx, c.Filesystems, c.Services, version, c.History)
 	for {
-		err := serveGeneration(ctx, version, &c, security, ready)
+		err := serveGeneration(ctx, version, &c, security, collect, ready)
 		if !errors.Is(err, errCertificateRenewed) || ctx.Err() != nil {
 			return err
 		}
@@ -231,7 +236,7 @@ func serveReady(ctx context.Context, version string, c config, security *peer.Pe
 	}
 }
 
-func serveGeneration(ctx context.Context, version string, c *config, security *peer.PeerTLS, ready func(nodeID, mcpURL, peerListen string)) error {
+func serveGeneration(ctx context.Context, version string, c *config, security *peer.PeerTLS, collect status.Collector, ready func(nodeID, mcpURL, peerListen string)) error {
 	if c.StateDir == "" {
 		var err error
 		c.StateDir, err = defaultStateDir()
@@ -296,7 +301,7 @@ func serveGeneration(ctx context.Context, version string, c *config, security *p
 			return false, err
 		}
 		return dir.UpdateSelf(info)
-	}}, peerListener, dir, status.Native(c.Filesystems, c.Services, version), nil, nil)
+	}}, peerListener, dir, collect, nil, nil)
 	defer p.Close()
 	fmt.Fprintf(os.Stderr, "hostmesh-mcp %s node_id=%s\n", version, dir.Self().ID)
 	if peerListener != nil {
@@ -332,7 +337,7 @@ func serveGeneration(ctx context.Context, version string, c *config, security *p
 	allowKill := mcpserver.RegisterProcessKill(mcp, dir.Self().ID, c.AllowProcessKill)
 	mcpserver.AddServerConfig(mcp, mcpserver.ServerConfig{
 		NodeID: dir.Self().ID, MCPTransport: "http", MCPListen: mcpListener.Addr().String(),
-		StateDir: c.StateDir, Filesystems: c.Filesystems, Services: c.Services, AllowProcessKill: allowKill, Peer: runtimePeer,
+		StateDir: c.StateDir, Filesystems: c.Filesystems, Services: c.Services, History: c.History, AllowProcessKill: allowKill, Peer: runtimePeer,
 	}, leaf)
 	mcpserver.AddProcessStatus(mcp, dir.Self().ID)
 	handler := mcpserver.HTTP(mcp)

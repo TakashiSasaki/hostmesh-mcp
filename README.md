@@ -2,7 +2,7 @@
 
 1 台の MCP サーバーに接続して、ローカルとメッシュ内の別ホストの OS、稼働時間、CPU、メモリ、プロセス、ディスクを監視できる。ピアは接続先の情報を交換し、到達できる相手と自動で直結する。共通の中継を許可すると、直結できない相手も照会できる。
 
-例えば、外向きにしか接続できない機器が遅くなったとき、手元のエージェントに「各ホストのメモリの空きと CPU 使用率を比較し、負荷が高いホストの上位プロセスを教えて」と依頼できる。照会時点の状態を調べる用途に向いている。過去の測定値の保存やアラート通知は行わない。
+例えば、外向きにしか接続できない機器が遅くなったとき、手元のエージェントに「各ホストのメモリの空きと CPU 使用率を比較し、負荷が高いホストの上位プロセスを教えて」と依頼できる。設定を有効にしたホストでは、[直近 5 分の CPU とメモリ](#cpu-とメモリの短期履歴)も確認できる。長期保存やアラート通知は行わない。
 
 ## はじめに
 
@@ -44,11 +44,14 @@ Windows 版は Windows ホスト上で動く読み取り専用の `hostmesh-mcp.
 | Linux・macOS・Windows に導入する、旧版の台帳を移す | [インストールと移行](INSTALL.md) |
 | MCP クライアントでこのホストを監視する | [ローカル監視用の STDIO 接続](#ビルドと単体起動)・[監視ツールと入力例](#状態照会)・[起動済みピアに curl で照会](OPERATIONS.md#curl-で監視用-mcp-を照会する) |
 | 1 台の MCP エンドポイント経由で別ホストも監視する | [2 台の設定と初めてのリモート照会](#2-台を接続する)・[ピア間の mTLS](#ピア間の-mtls) |
+| LAN と VPN の両方から同じピアに接続する | [複数 NIC の設定例と注意点](#lan-と-vpn-を併用する) |
 | 全台を比較し、負荷の高いホストや応答しないピアを探す | [メッシュの一括照会](#メッシュの一括照会) |
+| 数分前からの CPU 使用率と空きメモリを調べる | [短期履歴の設定と取得](#cpu-とメモリの短期履歴) |
 | サービスが停止してプロセス一覧から消えたときに調べる | [サービスの状態](#サービスの状態) |
 | **管理者が手動で運用する** | [CLI 管理ガイド](OPERATIONS.md)（設定、起動・停止、証明書、常駐・更新） |
 | **エージェントに管理を任せる** | [エージェント管理ガイド](ADMIN.md)（管理 MCP の接続設定、シェル経由の操作、依頼例） |
 | CA を立てて参加申請を承認・失効する | [CA ホストと参加ピアで行う手順](CA.md) |
+| 接続・台帳・認証・更新・障害時の動作を理解する | [システム設計](DESIGN.md)・[CA の配置と信頼関係](DESIGN.md#ca-の配置と信頼関係) |
 | Linux ピアを自動更新する | [systemd または supervise による常駐・更新](UPDATING.md) |
 
 Linux ARM64 での常駐メモリの目安は、v0.0.35 の実測で mTLS ピア 1 プロセスが約 22 MiB、CA とピアを同じホストで別々に起動すると合計約 30 MiB。Linux の自動更新用に `supervise` でピアを起動すると親子合計で約 46 MiB。いずれも共有ページを按分した値（PSS）。[構成別の実測値と測定条件](TESTING.md#linux-arm64-の常駐メモリ)
@@ -82,6 +85,7 @@ MCP クライアントのコマンド設定では、実行ファイルへの絶�
 ./hostmesh-mcp config example -join               # 既存のピアに発信するノード
 ./hostmesh-mcp config example -mtls               # mTLS で待ち受けるピア
 ./hostmesh-mcp config example -join -mtls > b.json
+./hostmesh-mcp config example -history           # CPU・メモリの短期履歴を有効にする
 ./hostmesh-mcp config example -service caddy.service   # Linux でサービスの状態も返す
 ```
 
@@ -136,6 +140,33 @@ B の設定 `b.json` の例。
 MCP クライアントから A の `http://127.0.0.1:8787/mcp` に接続する。`host_list` で B の ID を確認し、`host_status` に `{"target":{"node_id":"B の ID"},"sections":["memory"]}` を渡す。接続は B が始めるが、A がその双方向リンクで B に採取を依頼できる。`target` を省略するとローカルを採取する。 `host_list` の `is_local: true` は、MCP クライアントが接続しているノードを示す。同じホスト名を持つピアは `node_id` で指定できる。
 
 A と B が C を共通中継にする場合は、C で `peer.relay: true` と `peer.listen` を設定する。A と B のシードに C のアドレスを設定し、両方の `peer.trusted_relays` に C の起動ログに出る `node_id` を追加する。`peer.deny_nodes` に設定した ID の接続と照会を拒否する。設定変更はプロセスの起動時に適用する。
+
+## LAN と VPN を併用する
+
+**通常はホストごとに 1 プロセスでよい。** 有線 LAN、Wi-Fi、Tailscale など、OS が認識する複数のインターフェースを同じ `node_id` で扱う。
+
+- VPN 内からだけ接続を受ける場合は、`peer.listen` を VPN の IP とポートにする。`peer.advertise` にも同じ宛先を 1 件指定する。
+- 外向きにしか接続しない機器は `peer.listen` と `peer.advertise` を省き、`peer.seeds` または自分の証明書のシードを使う。どちらの側からも、確立した接続を使って照会できる。
+- LAN と VPN の両方から受ける場合は、次の例のように待受を 1 つにし、ほかのピアが使える接続先を複数載せる。例の IP とファイルパスは実際の環境に置き換える。
+
+```json
+{
+  "mcp_listen": "127.0.0.1:8787",
+  "peer": {
+    "listen": "0.0.0.0:7443",
+    "advertise": ["192.0.2.60:7443", "100.100.0.60:7443"],
+    "ca_file": "/etc/hostmesh-mcp/ca.pem",
+    "cert_file": "/etc/hostmesh-mcp/node.pem",
+    "key_file": "/etc/hostmesh-mcp/node.key"
+  }
+}
+```
+
+この例は mTLS を使う。CA の[登録プロファイル](CA.md#ノードを登録する)の `ip_addresses` に両方の IP を含める。DNS 名で接続する場合は対応する `dns_names` を用意する。**ワイルドカード待受では、広告に含めなかった NIC からも接続を受ける可能性がある。** IPv4・IPv6 ともに実際の待受を確認し、ファイアウォールで許可する送信元と NIC を限定する。監視用 HTTP はループバック専用。
+
+`host_list` ではこのピアが 1 件になり、`peer_endpoints` に 2 件の接続候補が載る。参加する側は到達できる方をシードに指定すればよい。台帳から知った接続先を順に試し、実際の送信経路は OS が決める。LAN 優先などの設定はない。接続が切れると自動で再接続を試みる。回線障害の検出に無通信期限の 90 秒を要する場合があり、その間は照会が失敗し得る。[仮想回線の切り替え試験](TESTING.md#接続中に片方の回線を切る試験)`target.ip` は同名ホストを区別する値で、利用する経路は指定しない。
+
+監視用の `host_status` で `{"target":{"hostname":"nas"},"sections":["network"]}` を指定すると、対象から見える NIC ごとの IP と状態が分かる。台帳用 IP は最大 64 件。`peer.share_addresses: false` の場合は台帳とピアへの応答でアドレスを隠すが、広告した接続先は相手に見える。[複数 NIC の扱いと制約](DESIGN.md#複数の-nic-と-vpn)
 
 ## 同じ接続先でピアを更新する
 
@@ -232,15 +263,15 @@ openssl x509 -req -in node.csr -CA ca.pem -CAkey ca.key -CAcreateserial \
 
 ### 既存のピア接続による証明書の自動更新
 
-mTLS ピアに初回の証明書を登録した後、次の設定を各ノードの `peer` オブジェクトに追加する。A → B → C → CA の例では、B と C が更新経路を広告し、A が既存のピア接続から経路を発見する。A から CA への名前解決や TCP 接続は不要。機器上では Go バイナリ自身が処理する。
+mTLS ピアに初回の証明書を登録した後、次の設定を各ノードの `peer` オブジェクトに追加する。A → B → G → CA の例では、管理者が指定したホスト G で通常ピアと `ca serve` を起動する。B と G が更新経路を広告し、A が既存のピア接続から経路を発見する。リーダー選出は行わない。[経路の選択と障害時の動作](DESIGN.md#証明書の更新経路)A から CA への名前解決や TCP 接続は不要。機器上では Go バイナリ自身が処理する。
 
 | ノード | `peer.renewal` の設定例 |
 | --- | --- |
-| A（更新元） | `{"url":"https://ca.example.internal/.well-known/est/simplereenroll"}` |
+| A（更新元） | `{"url":"https://ca.example.internal:9443/.well-known/est/simplereenroll"}` |
 | B（中継） | `{"relay":true}` |
-| C（CA に到達できる出口） | `{"gateway":"ca.example.internal:443"}` |
+| G（同じホストの CA に接続する出口） | `{"gateway":"127.0.0.1:9443"}` |
 
-B や C 自身の証明書も更新する場合は同じオブジェクトに `url` を追加する。状態照会の `peer.relay` と証明書更新の中継は個別に設定する。経路上の各ピアには 0.0.19 以降が必要。更新設定を省略したピアは従来どおり動く。
+`url` のホスト名には CA の更新サーバー証明書に含まれる名前を使う。`gateway` は G から接続する実際の TCP 宛先。B や G 自身の証明書も更新する場合は同じオブジェクトに `url` を追加する。状態照会の `peer.relay` と証明書更新の中継は個別に設定する。経路上の各ピアには 0.0.19 以降が必要。更新設定を省略したピアは従来どおり動く。
 
 新規の発行局は `hostmesh-mcp ca bootstrap -dir mesh-ca -server-name ca.example.internal` でルート CA・中間 CA・更新サーバー証明書・初期台帳を一括生成し、`hostmesh-mcp ca serve -config mesh-ca/online/ca.json` で起動できる。参加するピアでは `hostmesh-mcp peer csr -dir mesh-peer` で初回登録用の秘密鍵と CSR を生成し、`mesh-peer/node.csr` を管理者に渡す。発行用ホストでは別プロセスの通常ピアがメッシュからの更新要求を中継する。ひな型は `hostmesh-mcp ca config example` で取得できる。[中間 CA の準備・初回登録・失効手順](CA.md)
 
@@ -324,6 +355,7 @@ CPU 負荷を調べるときは、最初の `sections` と `top.by`、次の `pr
 | `swap` | Linux のスワップ有効状態と総量、使用量、空き容量（バイト）。 |
 | `network` | 対象ノードから見たインターフェース名、稼働フラグ、MTU、IPv4・IPv6 のプレフィックス付きアドレス。`peer.share_addresses: false` のノードはピア向け応答でアドレスを空にする。 |
 | `processes` | 対象から見えるプロセスの PID、名前、CPU 使用率、常駐メモリ。既定は CPU 使用率が高い順に最大 100 件。採取件数、読み取れなかった件数、打ち切りの有無を添える。 |
+| `history` | 対象の CPU とメモリの直近 5 分間の履歴。既定は無効。[設定例](#cpu-とメモリの短期履歴) |
 | `services` | 採取元の管理者が指定した OS サービスの状態。既定は無効。[設定例](#サービスの状態) |
 | `storage` | マウント先、マウント元、ファイルシステムの種類、読み取り専用状態と、Linux から見えるディスク、パーティション、論理ボリューム。 |
 | `clock` | 照会先の現在時刻、タイムゾーンの略称、UTC からのオフセット（秒）。 |
@@ -333,6 +365,33 @@ CPU 負荷を調べるときは、最初の `sections` と `top.by`、次の `pr
 メモリ順には照会の入口・中継・対象のすべてで 0.0.40 以降が必要。旧版の経路で順序を確認できない場合は `UNSUPPORTED_PROCESS_SORT` を返す。CPU 順なら入口だけを更新しても件数を絞れる。
 
 プロセスの CPU 使用率は約 1 秒間隔の 2 サンプルから計算し、1 コアを使い切ると 100% になる。計測中に起動したプロセスなど、差分を取れない場合は `cpu_percent` が `null` になる。同じ照会で `cpu` と `processes` を指定すると、計測区間が重なる。Docker では採取元コンテナから見えるプロセスとインターフェースが返る。
+
+## CPU とメモリの短期履歴
+
+「いまの負荷は数分前から続いているか」を調べるために、監視対象で **約 10 秒ごと、直近 5 分間、最大 30 点** の CPU 使用率と物理メモリを保持できる。既定は無効。通常の状態照会ができるピアから履歴も読めるようになるため、共有してよいホストで有効にする。
+
+1. **監視されるホスト** の既存の `peer.json` にトップレベルの `"history": true` を追加する。`peer` と同じ階層に置き、既存の設定を残す。新規作成なら `hostmesh-mcp config example -history` を使える。
+2. `hostmesh-mcp config check -config peer.json` で検査した上でピアを再起動する。対象の監視用 MCP で `server_config({})` を呼ぶと `history: true` を確認できる。単体で使う場合は MCP クライアントの引数を `["stdio","-history"]` にする。
+3. 監視用 MCP の `host_status` に次の引数を渡す。自分自身なら `target` を省略する。`mesh_overview` で見つけたホストを指定するには、`target` に `{"node_id":"対象の ID"}` を使う。
+
+```json
+{"target":{"hostname":"nas"},"sections":["history"]}
+```
+
+`sections.history` の読み方を示す。
+
+| 値 | 意味 |
+| --- | --- |
+| `enabled: false` | 対象側の設定が無効。照会しても採取は始まらない |
+| `enabled: true`、`samples: []` | 採取開始直後など、まだ表示できる行がない |
+| `samples[].observed_at` | 各行の UTC 時刻。古い順。最新値の時刻もここで確認する |
+| `samples[].cpu.usage_percent` | 前の計測からのホスト全体の平均使用率。実際の区間は `sample_window_ms` |
+| `samples[].memory` | その時点の `total_bytes` と `available_bytes` |
+| `samples[].missing` | 値がない項目と理由。初回 CPU は `warming_up`、OS の制限などは `unavailable`。欠測をゼロ扱いしない |
+
+最初の CPU 使用率を得るまで約 10 秒かかる。起動前のデータは取得しない。履歴は各ホストのメモリ内だけにあり、証明書の自動更新時には引き継ぐ。プロセスの終了やバイナリ更新で消える。標準の `host_status` と `mesh_overview` には履歴を含めない。
+
+入口・中継・対象に v0.0.44 以降が必要。対応する中継は自分の履歴が無効でも取り次げる。旧版が経路上にいて `UNSUPPORTED_SECTION` になった場合は、`history` を外して現在値を照会できる。旧版の設定ファイルからは `history` 項目自体を省く。詳しくは `hostmesh-mcp help history`、[計測方法と欠測理由](DESIGN.md#短期履歴)、[エージェントによる設定](ADMIN.md#短期履歴の設定) を参照する。
 
 ## サービスの状態
 
@@ -417,7 +476,7 @@ HOSTMESH_MCP_DOCKER_TEST=1 go test -v ./cmd/hostmesh-mcp -run '^TestDockerRelay$
 HOSTMESH_MCP_SCALE_TEST=1 go test -v ./internal/peer -run '^TestMesh100$' -count=1
 ```
 
-通常のテストはループバック TCP と一時ディレクトリを使う。Docker 試験はローカルの Docker Engine を使い、A と B の TCP を 2 つの独立したブリッジで分離して C 経由の照会と再起動後の復旧を確認する。100 台の試験はメモリ内 gRPC で、フルメッシュと単一中継の両方を確認する。実バイナリでプロセス試験を繰り返すには、絶対パスを `HOSTMESH_MCP_TEST_BINARY` に設定して `go test -count=1 ./cmd/hostmesh-mcp` を実行する。
+通常のテストはループバック TCP と一時ディレクトリを使う。Docker 試験はローカルの Docker Engine を使い、A と B の TCP を 2 つの独立したブリッジで分離して C 経由の照会と再起動後の復旧を確認する。[100 台の試験](TESTING.md#100-台での検証)ではメモリ内 gRPC でフルメッシュと単一中継を確認し、Linux では独立した 100 プロセスの TCP 照会も検証できる。実バイナリでプロセス試験を繰り返すには、絶対パスを `HOSTMESH_MCP_TEST_BINARY` に設定して `go test -count=1 ./cmd/hostmesh-mcp` を実行する。
 
 ピアの型を変更した場合は、`protoc` 36.2、`protoc-gen-go` v1.36.12、`protoc-gen-go-grpc` v1.6.0 を使う。
 

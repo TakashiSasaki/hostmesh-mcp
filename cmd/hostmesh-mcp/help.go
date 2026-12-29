@@ -41,7 +41,26 @@ server (hostmesh-mcp mcp).
    both calls. Allow up to 20 seconds for a 100-host CPU comparison.
 4. For a stopped service use host_status {"sections":["services"]}.
    Only names configured on the target are shared. If configured is false,
-   service monitoring is disabled. See hostmesh-mcp help services.`,
+   service monitoring is disabled. See hostmesh-mcp help services.
+5. For recent CPU and available memory trends use host_status {"sections":["history"]}.
+   Add target for a peer. Sampling is off by default. See hostmesh-mcp help history.`,
+	"history": `Read recent CPU and physical memory samples for one host.
+1. Enable on the monitored host only if its monitoring clients and peers may
+   read these samples. Add "history": true at the top level of peer.json,
+   run hostmesh-mcp config check -config peer.json and restart the peer.
+   For a new file use hostmesh-mcp config example -history. Administration
+   MCP: peer_config_example {"history":true}. Local: hostmesh-mcp stdio -history.
+2. Monitoring MCP: host_status {"sections":["history"]} for local, or
+   host_status {"target":{"hostname":"nas"},"sections":["history"]}.
+3. Check sections.history.enabled. If false, sampling is disabled. Otherwise
+   read samples oldest first. Each observed_at is UTC. CPU usage_percent
+   averages the preceding sample_window_ms. Memory available_bytes is a
+   snapshot. Check missing for warming_up, unavailable, gap or invalid_delta.
+   Missing values are unknown. Wait about 10 seconds for the first CPU interval.
+Samples stay in RAM on that host for up to five minutes (10 seconds apart,
+at most 30). Stopping the peer or stdio clears them. No data before startup.
+The entry, relay and target must support history (0.0.44 or later).
+UNSUPPORTED_SECTION: retry without history or upgrade older peers.`,
 	"services": `Read the state of up to 16 services with host_status {"sections":["services"]}.
 Set the top-level services array in peer.json or repeat -service with
 config example or stdio. Example: hostmesh-mcp config example -service caddy.service
@@ -107,11 +126,11 @@ See hostmesh-mcp help enrollment for the profile format and an example.`,
 	"ca config":         "hostmesh-mcp ca config example | hostmesh-mcp ca config check -config <ca.json>",
 	"ca config example": "hostmesh-mcp ca config example\nPrint a CA configuration template as JSON.",
 	"ca config check":   "hostmesh-mcp ca config check -config <ca.json>\nValidate the CA configuration, credentials and registry if present.",
-	"config":            "hostmesh-mcp config example [-join] [-mtls] [-service name] | hostmesh-mcp config check -config <peer.json>",
-	"config example":    "hostmesh-mcp config example [-join] [-mtls] [-service name]\nPrint a peer JSON template. -join dials an existing peer; -mtls includes the CA, certificate and key settings. Replace sample endpoints and paths. Repeat -service for optional OS service monitoring (see help services).",
+	"config":            "hostmesh-mcp config example [-join] [-mtls] [-service name] [-history] | hostmesh-mcp config check -config <peer.json>",
+	"config example":    "hostmesh-mcp config example [-join] [-mtls] [-service name] [-history]\nPrint a peer JSON template. -join dials an existing peer. -mtls includes the CA, certificate and key settings. Replace sample endpoints and paths. Repeat -service for optional OS service monitoring (see help services). -history enables five minutes of CPU and memory sampling in RAM (see help history).",
 	"config check":      "hostmesh-mcp config check -config <peer.json>\nValidate peer settings and configured credentials.",
 	"serve":             "hostmesh-mcp serve -config <peer.json>\nStart a peer. Generate a template with: hostmesh-mcp config example > peer.json",
-	"stdio":             "hostmesh-mcp stdio [-state-dir <directory>] [-service <name>] [-allow-process-kill]\nRun a local monitoring MCP server on standard input and output. Tools are read-only by default.\nRepeat -service to monitor configured service names (see help services).\nLinux only: -allow-process-kill enables process_kill for local processes.\nStop this server before using the same state directory with serve.",
+	"stdio":             "hostmesh-mcp stdio [-state-dir <directory>] [-service <name>] [-history] [-allow-process-kill]\nRun a local monitoring MCP server on standard input and output. Tools are read-only by default.\nRepeat -service to monitor configured service names (see help services).\n-history samples CPU and memory in RAM for up to five minutes (see help history).\nLinux only: -allow-process-kill enables process_kill for local processes.\nStop this server before using the same state directory with serve.",
 	"supervise":         "hostmesh-mcp supervise -config <updater.json>\nSupervise and update a Linux peer.",
 	"update":            "hostmesh-mcp update {check|apply} -config <updater.json> (Linux)",
 	"update check":      "hostmesh-mcp update check -config <updater.json>\nCheck for a Linux peer update.",

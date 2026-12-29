@@ -35,7 +35,7 @@ func TestServiceAllowlist(t *testing.T) {
 
 func TestServiceMonitoringDisabledAndBusy(t *testing.T) {
 	req := Query{Sections: []string{"services"}}
-	collector := Native(nil, nil, "test")
+	collector := Native(t.Context(), nil, nil, "test", false)
 	r, err := collector(t.Context(), Node{}, req)
 	s := r.Sections.Services
 	if err != nil || s == nil || s.Configured || s.Manager != serviceManager || s.Items == nil || len(s.Items) != 0 || len(r.Errors) != 0 {

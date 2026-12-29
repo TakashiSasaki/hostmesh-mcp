@@ -26,7 +26,7 @@ func TestConfigExample(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if bytes.Contains(output, []byte(`"services"`)) {
+			if bytes.Contains(output, []byte(`"services"`)) || bytes.Contains(output, []byte(`"history"`)) {
 				t.Fatalf("default templates must omit fields unsupported by older releases: %s", output)
 			}
 			path := filepath.Join(t.TempDir(), "peer.json")
@@ -53,7 +53,7 @@ func TestConfigExample(t *testing.T) {
 }
 
 func TestServiceTemplate(t *testing.T) {
-	output, err := appCommand(t.Context(), "config", "example", "-join", "-service", "one.service", "-mtls", "-service", "two.service").Output()
+	output, err := appCommand(t.Context(), "config", "example", "-join", "-service", "one.service", "-mtls", "-history", "-service", "two.service").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestServiceTemplate(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := readConfig(path)
-	if err != nil || !slices.Equal(cfg.Services, []string{"one.service", "two.service"}) || cfg.Peer.Security != "mtls" || len(cfg.Peer.Seeds) != 1 {
+	if err != nil || !cfg.History || !slices.Equal(cfg.Services, []string{"one.service", "two.service"}) || cfg.Peer.Security != "mtls" || len(cfg.Peer.Seeds) != 1 {
 		t.Fatalf("wrong service template: %s, %v", output, err)
 	}
 }

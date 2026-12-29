@@ -184,10 +184,12 @@ func forwardedRequest(target, origin string) *wire.StatusRequest {
 	return &wire.StatusRequest{TargetId: target, OriginId: origin, Sections: []string{"memory"}}
 }
 
-func TestServicesRequirePeerCapability(t *testing.T) {
-	l := &link{}
-	_, err := l.query(t.Context(), "target", status.Query{Sections: []string{"memory", "services"}}, "")
-	expectCode(t, err, "UNSUPPORTED_SECTION")
+func TestOptionalSectionsRequirePeerCapability(t *testing.T) {
+	for _, section := range []string{"services", "history"} {
+		l := &link{}
+		_, err := l.query(t.Context(), "target", status.Query{Sections: []string{"memory", section}}, "")
+		expectCode(t, err, "UNSUPPORTED_SECTION")
+	}
 }
 
 func TestLegacyProcessOrder(t *testing.T) {

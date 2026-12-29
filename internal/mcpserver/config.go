@@ -37,6 +37,7 @@ type ServerConfig struct {
 	StateDir         string              `json:"state_dir"`
 	Filesystems      []string            `json:"filesystems"`
 	Services         []string            `json:"services" jsonschema:"Local names enabled for host_status services. An empty list disables service queries."`
+	History          bool                `json:"history" jsonschema:"Whether this node collects and shares recent CPU and memory samples. See host_status with sections [history]."`
 	AllowProcessKill bool                `json:"allow_process_kill"`
 	Peer             PeerSettings        `json:"peer"`
 	Certificate      *certificateSummary `json:"certificate,omitempty"`

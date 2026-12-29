@@ -145,6 +145,7 @@ func checkAdminConfig(kind, path string) error {
 
 func (a *adminServer) addConfigurations(s *mcp.Server) {
 	type example struct {
+		History  bool     `json:"history,omitempty" jsonschema:"Opt in on this node to collect and share up to five minutes of CPU and memory in RAM. Requires 0.0.44 or later. Omit to leave disabled."`
 		Services []string `json:"services,omitempty" jsonschema:"Optional names for read-only OS service monitoring on this host. Omit for templates compatible with older peers."`
 		Join     bool     `json:"join,omitempty" jsonschema:"Generate an outbound peer with initial seeds"`
 		MTLS     bool     `json:"mtls,omitempty" jsonschema:"Include CA certificate and key file settings"`
@@ -153,7 +154,7 @@ func (a *adminServer) addConfigurations(s *mcp.Server) {
 		if err := status.ValidateServices(in.Services); err != nil {
 			return nil, err
 		}
-		return adminResult{"config": peerExample(in.Join, in.MTLS, in.Services)}, nil
+		return adminResult{"config": peerExample(in.Join, in.MTLS, in.Services, in.History)}, nil
 	})
 	adminTool(s, "ca_config_example", "Generate editable EST authority settings.", true, false, func(context.Context, noArgs) (adminResult, error) {
 		return adminResult{"config": authority.ExampleConfig()}, nil

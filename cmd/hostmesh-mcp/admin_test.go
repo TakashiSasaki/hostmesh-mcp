@@ -63,11 +63,14 @@ func TestAdministration(t *testing.T) {
 	}
 	call := func(name string, in any) map[string]any { return adminCall(t, ctx, session, name, in, false) }
 	reject := func(name string, in any) { adminCall(t, ctx, session, name, in, true) }
-	if _, present := call("peer_config_example", map[string]any{})["config"].(map[string]any)["services"]; present {
-		t.Fatal("default example should be compatible with older peers")
+	template := call("peer_config_example", map[string]any{})["config"].(map[string]any)
+	for _, key := range []string{"services", "history"} {
+		if _, present := template[key]; present {
+			t.Fatalf("default example should omit %s for older peers", key)
+		}
 	}
-	example := call("peer_config_example", map[string]any{"join": true, "mtls": true, "services": []string{"one.service"}})["config"].(map[string]any)
-	if names := example["services"].([]any); len(names) != 1 || names[0] != "one.service" {
+	example := call("peer_config_example", map[string]any{"join": true, "mtls": true, "history": true, "services": []string{"one.service"}})["config"].(map[string]any)
+	if names := example["services"].([]any); len(names) != 1 || names[0] != "one.service" || example["history"] != true {
 		t.Fatalf("unexpected example: %v", example)
 	}
 	reject("peer_config_example", map[string]any{"services": []string{"*.service"}})
@@ -98,6 +101,9 @@ func TestAdministration(t *testing.T) {
 	config["services"] = []string{"*.service"}
 	reject("config_save", save)
 	config["services"] = []string{"example.service"}
+	config["history"] = "true"
+	reject("config_save", save)
+	config["history"] = true
 	config["filesystems"] = []string{defaultFilesystemRoot()}
 	second := call("config_save", save)
 	reject("config_save", save)
@@ -115,8 +121,8 @@ func TestAdministration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if services := callServerConfig(t, web, false).Services; len(services) != 1 || services[0] != "example.service" {
-		t.Fatalf("admin-saved service settings were not loaded: %v", services)
+	if cfg := callServerConfig(t, web, false); !cfg.History || len(cfg.Services) != 1 || cfg.Services[0] != "example.service" {
+		t.Fatalf("admin-saved monitoring settings were not loaded: %v %v", cfg.History, cfg.Services)
 	}
 	public, err := web.ListTools(ctx, nil)
 	if err != nil {

@@ -76,6 +76,19 @@ CPU 使用率が最も高かったホストの上位 5 プロセスを調べる�
 mcp_post '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"host_status","arguments":{"target":{"node_id":"対象のID"},"sections":["processes"],"process_sort":"cpu","process_limit":5}}}'
 ```
 
+### 短期履歴と NIC の確認
+
+CPU とメモリの変化を見たいときは、[監視対象側で短期履歴を有効](README.md#cpu-とメモリの短期履歴)にします。新規のひな型には `hostmesh-mcp config example -history` を使えます。既存ファイルには `peer` と同じ階層に `"history": true` を追加し、検査して再起動します。
+
+上の `mcp_post` で照会できます。別ホストの状態なら `arguments` に `"target":{"node_id":"対象のID"}` を加えます。
+
+```sh
+mcp_post '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"host_status","arguments":{"sections":["history"]}}}'
+mcp_post '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"host_status","arguments":{"sections":["network"]}}}'
+```
+
+`sections.history.samples` の各行の時刻と `missing` を確認します。最初の CPU は `warming_up` で、約 10 秒後から使用率が返ります。`sections.network` には、[LAN や VPN](README.md#lan-と-vpn-を併用する)のインターフェースが 1 台分まとまって表示されます。ピア経由で IP が表示されない場合は対象の `peer.share_addresses` を確認します。
+
 ## CA の新設・登録・失効
 
 同じホストで mTLS ピアを試運転する場合、待受側 A の登録プロファイルに `"ip_addresses":["127.0.0.1"]` を入れます。上の `:0` の設定例の `peer` に A の `ca_file`、`cert_file`、`key_file` を追加し、固定の `advertise` は省いて起動します。参加側 B の証明書に記載するシードは、A の起動ログの `peer listening on` に表示された実際の `127.0.0.1:ポート番号` です。運用時に証明書へシードを記録する場合は、再起動後も B から到達できる固定のピア用アドレスを使います。[両方向から mTLS 接続を確認する手順](README.md#ピア間の-mtls)

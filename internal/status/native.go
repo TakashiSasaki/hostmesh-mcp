@@ -19,8 +19,14 @@ type processCollection struct {
 	err  error
 }
 
-func Native(paths, services []string, version string) Collector {
+// Native owns one local sampler, if enabled, until the server context is canceled.
+func Native(lifetime context.Context, paths, services []string, version string, historyEnabled bool) Collector {
 	monitor := serviceMonitor{names: slices.Clone(services)}
+	var history *historyBuffer
+	if historyEnabled {
+		history = &historyBuffer{}
+		go history.run(lifetime, readHistory)
+	}
 	return func(ctx context.Context, node Node, q Query) (Result, error) {
 		sections := q.Sections
 		result := Result{Node: node, Route: Route{Kind: "local"}, Errors: make(map[string]string)}
@@ -57,11 +63,9 @@ func Native(paths, services []string, version string) Collector {
 					result.Sections.CPU, err = collectCPU(ctx)
 				}
 			case "memory":
-				var value *mem.VirtualMemoryStat
-				value, err = mem.VirtualMemoryWithContext(ctx)
-				if err == nil {
-					result.Sections.Memory = &Memory{TotalBytes: value.Total, AvailableBytes: value.Available}
-				}
+				result.Sections.Memory, err = collectMemory(ctx)
+			case "history":
+				result.Sections.History = history.snapshot()
 			case "swap":
 				result.Sections.Swap, err = collectSwap(ctx)
 			case "network":
@@ -117,6 +121,17 @@ func Native(paths, services []string, version string) Collector {
 		}
 		return result, nil
 	}
+}
+
+func collectMemory(ctx context.Context) (*Memory, error) {
+	value, err := mem.VirtualMemoryWithContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if value == nil || value.Total == 0 || value.Available > value.Total {
+		return nil, fmt.Errorf("invalid physical memory sample")
+	}
+	return &Memory{TotalBytes: value.Total, AvailableBytes: value.Available}, nil
 }
 
 func collectCPU(ctx context.Context) (*CPU, error) {
